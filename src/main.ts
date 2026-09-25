@@ -1,29 +1,18 @@
 import "reflect-metadata";
 import { NestFactory } from "@nestjs/core";
-import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
-import { apiReference } from "@scalar/nestjs-api-reference";
+import { ConfigService } from "@nestjs/config";
 import { AppModule } from "./app.module.js";
+import { configureApp } from "./app.config.js";
 
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AppModule);
 
-  const config = new DocumentBuilder()
-    .setTitle("Perabel API")
-    .setDescription("Perabel API Documentation")
-    .setVersion(process.env.VERSION ?? "1.0.0")
-    .addServer("/")
-    .build();
-  const document = SwaggerModule.createDocument(app, config);
+  configureApp(app);
+  app.enableShutdownHooks();
 
-  SwaggerModule.setup("docs", app, document, {
-    ui: false,
-    raw: ["json"],
-    jsonDocumentUrl: "/openapi.json",
-  });
-  app.use("/docs", apiReference({ url: "/openapi.json" }));
-
-  const port = Number(process.env.PORT ?? 3001);
-  await app.listen(port, "127.0.0.1");
+  const port = app.get(ConfigService).getOrThrow<number>("PORT");
+  const host = app.get(ConfigService).get<string>("HOST") ?? "127.0.0.1";
+  await app.listen(port, host);
 
   console.log(`Scalar: http://localhost:${port}/docs`);
 }

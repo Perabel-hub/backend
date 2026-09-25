@@ -1,0 +1,9 @@
+# Only send application source and build inputs to Docker.
+**
+!Dockerfile
+!package.json
+!package-lock.json
+!tsconfig.json
+!nest-cli.json
+!src/
+!src/**
