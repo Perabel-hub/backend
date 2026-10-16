@@ -57,7 +57,6 @@ jobs:
 
             cd ~/Backend
 
-            echo "===== 1. 최신 코드 가져오기 ====="
             git fetch origin master
             git reset --hard origin/master
             git rev-parse --short HEAD
