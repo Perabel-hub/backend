@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Configure SSH
+      - name: Configure SSH set
         env:
           SSH_KEY: ${{ secrets.GCP_SSH_KEY }}
           SSH_KNOWN_HOSTS: ${{ secrets.GCP_KNOWN_HOSTS }}
