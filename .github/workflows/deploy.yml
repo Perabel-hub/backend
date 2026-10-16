@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - master
-
   workflow_dispatch:
 
 permissions:
@@ -19,11 +18,14 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Configure SSH set
+      - name: Configure SSH
         env:
           SSH_KEY: ${{ secrets.GCP_SSH_KEY }}
           SSH_KNOWN_HOSTS: ${{ secrets.GCP_KNOWN_HOSTS }}
+          GCP_HOST: ${{ secrets.GCP_HOST }}
         run: |
+          set -euo pipefail
+
           mkdir -p ~/.ssh
           chmod 700 ~/.ssh
 
@@ -33,20 +35,26 @@ jobs:
           printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
 
+          echo "Checking SSH host key..."
+
+          ssh-keygen -F "$GCP_HOST" -f ~/.ssh/known_hosts \
+            || { echo "GCP_HOST not found in known_hosts"; exit 1; }
+
       - name: Deploy on GCP
         env:
           GCP_HOST: ${{ secrets.GCP_HOST }}
           GCP_USER: ${{ secrets.GCP_USER }}
         run: |
-          ssh -o BatchMode=yes \
+          ssh -i ~/.ssh/id_ed25519 \
+              -o BatchMode=yes \
               -o StrictHostKeyChecking=yes \
               "$GCP_USER@$GCP_HOST" 'bash -se' <<'EOF'
             set -euo pipefail
 
             cd ~/Backend
 
-            git fetch origin main
-            git reset --hard origin/main
+            git fetch origin master
+            git reset --hard origin/master
 
             docker compose config --quiet
             docker compose up -d --build --remove-orphans
