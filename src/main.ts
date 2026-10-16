@@ -13,8 +13,6 @@ async function bootstrap(): Promise<void> {
   const port = app.get(ConfigService).getOrThrow<number>("PORT");
   const host = app.get(ConfigService).get<string>("HOST") ?? "127.0.0.1";
   await app.listen(port, host);
-
-  console.log(`Scalar: http://localhost:${port}/docs`);
 }
 
 bootstrap().catch((error: unknown) => {
