@@ -7,8 +7,8 @@ export class AppController {
   @Get("ping")
   @Header("Content-Type", "text/plain; charset=utf-8")
   @ApiOperation({
-    summary: "ping을 보내면 pong을 반환합니다",
-    description: "요청 본문이나 인증 없이 GET /ping을 호출하세요.",
+    summary: "ping을 보내면 pong을 반환합니다 !!",
+    description: "요청 본문이나 인증 없이 GET /ping을 호출하세요~~~~~.",
   })
   @ApiProduces("text/plain")
   @ApiOkResponse({
