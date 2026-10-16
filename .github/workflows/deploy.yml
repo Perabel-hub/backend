@@ -39,6 +39,10 @@ jobs:
 
           ssh-keygen -F "$GCP_HOST" -f ~/.ssh/known_hosts \
             || { echo "GCP_HOST not found in known_hosts"; exit 1; }
+
+          echo "GitHub Actions public key fingerprint:"
+          ssh-keygen -y -f ~/.ssh/id_ed25519 | ssh-keygen -lf - -E sha256
+
       - name: Deploy on GCP
         env:
           GCP_HOST: ${{ secrets.GCP_HOST }}
