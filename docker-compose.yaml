@@ -1,7 +1,8 @@
 services:
   backend:
     build: .
-    env_file: -.env
+    env_file:
+      - .env
     expose:
       - "3000"
     environment:
