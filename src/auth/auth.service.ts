@@ -35,7 +35,7 @@ export class AuthService implements OnModuleInit {
     let user: UserDocument;
 
     try {
-      user = await this.users.create({ email: dto.email, passwordHash });
+      user = await this.users.create({ email: dto.id, passwordHash });
     } catch (error: unknown) {
       if (typeof error === "object" && error !== null && "code" in error && error.code === 11000) {
         throw new ConflictException("이미 사용 중인 이메일입니다.");
@@ -47,8 +47,7 @@ export class AuthService implements OnModuleInit {
   }
 
   async login(dto: LoginDto): Promise<AuthResponseDto> {
-    const user = await this.users.findOne({ email: dto.email }).select("+passwordHash").exec();
-    // 존재하지 않는 계정도 해시를 검증해 즉시 실패하는 시간 차이를 줄입니다.
+    const user = await this.users.findOne({ email: dto.id }).select("+passwordHash").exec();
     const valid = await argon2.verify(user?.passwordHash ?? this.dummyPasswordHash, dto.password);
     if (!user || !valid) {
       throw new UnauthorizedException("이메일 또는 비밀번호가 올바르지 않습니다.");

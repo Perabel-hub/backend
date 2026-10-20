@@ -2,29 +2,33 @@ import { ApiProperty } from "@nestjs/swagger";
 import { Transform } from "class-transformer";
 import { IsEmail, IsString, MaxLength, MinLength } from "class-validator";
 
-class EmailDto {
-  @ApiProperty({ example: "hello@example.com", maxLength: 254 })
+export class SignupDto {
+  @ApiProperty({ example: "helloworld", maxLength: 30 })
   @Transform(({ value }: { value: unknown }) => (typeof value === "string" ? value.trim().toLowerCase() : value))
-  @IsEmail()
-  @MaxLength(254)
-  email!: string;
-}
+  @MinLength(8)
+  @MaxLength(30)
+  id!: string;
 
-export class SignupDto extends EmailDto {
   @ApiProperty({
-    example: "HelloWorld!",
+    example: "password1!",
     minLength: 8,
     maxLength: 128,
     writeOnly: true,
     description: "8~128자. 공백과 특수문자를 사용할 수 있습니다.",
   })
   @IsString()
-  @MinLength(15)
+  @MinLength(8)
   @MaxLength(128)
   password!: string;
 }
 
-export class LoginDto extends EmailDto {
+export class LoginDto {
+  @ApiProperty({ example: "helloworld", maxLength: 30 })
+  @Transform(({ value }: { value: unknown }) => (typeof value === "string" ? value.trim().toLowerCase() : value))
+  @MinLength(8)
+  @MaxLength(30)
+  id!: string;
+
   @ApiProperty({ example: "CorrectHorseBatteryStaple1!", writeOnly: true })
   @IsString()
   @MinLength(1)
@@ -36,7 +40,7 @@ export class UserResponseDto {
   @ApiProperty({ example: "507f1f77bcf86cd799439011" })
   id!: string;
 
-  @ApiProperty({ example: "hello@example.com" })
+  @ApiProperty({ example: "helloworld" })
   email!: string;
 
   @ApiProperty({ type: String, format: "date-time" })
