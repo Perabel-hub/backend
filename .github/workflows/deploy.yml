@@ -67,38 +67,15 @@ jobs:
             echo "===== 3. 이미지 빌드 및 배포 ====="
             docker compose up -d --build --remove-orphans
 
-            echo "===== 4. 백엔드 준비 상태 확인 ====="
-            READY=false
-
-            for i in $(seq 1 30); do
-              if docker compose exec -T backend node -e '
-                fetch("http://127.0.0.1:3000/docs")
-                  .then(r => process.exit(r.ok ? 0 : 1))
-                  .catch(() => process.exit(1))
-              '; then
-                READY=true
-                break
-              fi
-
-              echo "Backend 준비 대기 ($i/30)"
-              sleep 2
-            done
-
-            if [ "$READY" != "true" ]; then
-              echo "Backend 응답 실패"
-              docker compose logs backend --tail=100
-              exit 1
-            fi
-
-            echo "===== 5. Nginx 설정 재적용 ====="
+            echo "===== 4. Nginx 설정 재적용 ====="
             docker compose exec -T nginx nginx -t
             docker compose exec -T nginx nginx -s reload
 
-            echo "===== 6. Nginx에서 API 확인 ====="
+            echo "===== 5. Nginx에서 API 확인 ====="
             docker compose exec -T nginx \
               wget -q -O /dev/null http://backend:3000/docs
 
-            echo "===== 7. 최종 상태 ====="
+            echo "===== 6. 최종 상태 ====="
             docker compose ps
 
             echo "Deployment completed successfully"
