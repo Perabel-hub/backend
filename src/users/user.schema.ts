@@ -6,7 +6,7 @@ export type UserDocument = HydratedDocument<User>;
 @Schema({ timestamps: true, versionKey: false })
 export class User {
   @Prop({ type: String, required: true, trim: true, lowercase: true })
-  email!: string;
+  userId!: string;
 
   @Prop({ type: String, required: true, select: false })
   passwordHash!: string;
@@ -16,4 +16,4 @@ export class User {
 }
 
 export const UserSchema = SchemaFactory.createForClass(User);
-UserSchema.index({ email: 1 }, { unique: true });
+UserSchema.index({ userId: 1 }, { unique: true });

@@ -41,7 +41,7 @@ export class UserResponseDto {
   id!: string;
 
   @ApiProperty({ example: "helloworld" })
-  email!: string;
+  userId!: string;
 
   @ApiProperty({ type: String, format: "date-time" })
   createdAt!: Date;
@@ -51,11 +51,8 @@ export class AuthResponseDto {
   @ApiProperty({ description: "요청 시 Bearer 인증에 사용할 JWT" })
   accessToken!: string;
 
-  @ApiProperty({ example: "Bearer", enum: ["Bearer"] })
-  tokenType!: "Bearer";
-
-  @ApiProperty({ example: 900, description: "토큰 유효기간(초)" })
-  expiresIn!: number;
+  @ApiProperty({ description: "요청 시 Bearer 인증에 사용할 JWT" })
+  refreshToken!: string;
 
   @ApiProperty({ type: UserResponseDto })
   user!: UserResponseDto;

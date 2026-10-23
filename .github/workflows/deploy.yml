@@ -80,5 +80,4 @@ jobs:
 
             echo "Deployment completed successfully"
 
-            docker compose exec nginx nginx -s reload
           EOF

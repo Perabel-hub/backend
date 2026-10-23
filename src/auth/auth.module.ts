@@ -7,27 +7,32 @@ import { User, UserSchema } from "../users/user.schema.js";
 import { AccessTokenGuard } from "./auth.guard.js";
 import { AuthController } from "./auth.controller.js";
 import { AuthService } from "./auth.service.js";
-import { ACCESS_TOKEN_TTL_SECONDS, JWT_AUDIENCE, JWT_ISSUER } from "./auth.constants.js";
+import { ACCESS_TOKEN_TTL_SECONDS, REFRESH_TOKEN_TTL_SECONDS, JWT_AUDIENCE, JWT_ISSUER } from "./auth.constants.js";
 
 @Module({
   imports: [
     MongooseModule.forFeature([{ name: User.name, schema: UserSchema }]),
     JwtModule.registerAsync({
       inject: [ConfigService],
-      useFactory: (config: ConfigService) => ({
-        secret: config.getOrThrow<string>("JWT_SECRET"),
-        signOptions: {
-          algorithm: "HS256",
-          expiresIn: ACCESS_TOKEN_TTL_SECONDS,
-          issuer: JWT_ISSUER,
-          audience: JWT_AUDIENCE,
-        },
-        verifyOptions: {
-          algorithms: ["HS256"],
-          issuer: JWT_ISSUER,
-          audience: JWT_AUDIENCE,
-        },
-      }),
+      useFactory: (config: ConfigService) => {
+        const secret = config.getOrThrow<string>("ACCESS_JWT_SECRET");
+        config.getOrThrow<string>("REFRESH_JWT_SECRET");
+        return {
+          secret,
+          signOptions: {
+            algorithm: "HS256",
+            expiresIn: ACCESS_TOKEN_TTL_SECONDS,
+            issuer: JWT_ISSUER,
+            audience: JWT_AUDIENCE,
+          },
+
+          verifyOptions: {
+            algorithms: ["HS256"],
+            issuer: JWT_ISSUER,
+            audience: JWT_AUDIENCE,
+          },
+        };
+      },
     }),
     ThrottlerModule.forRoot([{ ttl: 60000, limit: 10 }]),
   ],
