@@ -7,11 +7,15 @@ import { User, UserSchema } from "../users/user.schema.js";
 import { AccessTokenGuard } from "./auth.guard.js";
 import { AuthController } from "./auth.controller.js";
 import { AuthService } from "./auth.service.js";
-import { ACCESS_TOKEN_TTL_SECONDS, REFRESH_TOKEN_TTL_SECONDS, JWT_AUDIENCE, JWT_ISSUER } from "./auth.constants.js";
+import { AuthSession, AuthSessionSchema } from "./auth-session.schema.js";
+import { ACCESS_TOKEN_TTL_SECONDS, JWT_AUDIENCE, JWT_ISSUER } from "./auth.constants.js";
 
 @Module({
   imports: [
-    MongooseModule.forFeature([{ name: User.name, schema: UserSchema }]),
+    MongooseModule.forFeature([
+      { name: User.name, schema: UserSchema },
+      { name: AuthSession.name, schema: AuthSessionSchema },
+    ]),
     JwtModule.registerAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService) => {
@@ -38,6 +42,6 @@ import { ACCESS_TOKEN_TTL_SECONDS, REFRESH_TOKEN_TTL_SECONDS, JWT_AUDIENCE, JWT_
   ],
   controllers: [AuthController],
   providers: [AuthService, AccessTokenGuard, ThrottlerGuard],
-  exports: [AccessTokenGuard, JwtModule],
+  exports: [AuthService, AccessTokenGuard, JwtModule],
 })
 export class AuthModule {}

@@ -4,14 +4,20 @@ import { validateEnvironment } from "../dist/config/environment.js";
 
 const valid = {
   MONGODB_URI: "mongodb://127.0.0.1:27017/test",
-  JWT_SECRET: "test-only-secret-at-least-32-characters",
+  ACCESS_JWT_SECRET: "test-access-secret-at-least-32-characters",
+  REFRESH_JWT_SECRET: "test-refresh-secret-at-least-32-characters",
 };
 
 test("설정이 없거나 잘못되면 시작 전에 실패한다", () => {
   assert.throws(() => validateEnvironment({}), /MONGODB_URI/);
   assert.throws(() => validateEnvironment({ ...valid, MONGODB_URI: "https://example.com" }), /MONGODB_URI/);
-  assert.throws(() => validateEnvironment({ ...valid, JWT_SECRET: "short" }), /JWT_SECRET/);
-  assert.throws(() => validateEnvironment({ ...valid, JWT_SECRET: " ".repeat(40) }), /JWT_SECRET/);
+  for (const name of ["ACCESS_JWT_SECRET", "REFRESH_JWT_SECRET"]) {
+    for (const value of [undefined, "short", " ".repeat(40), 123]) {
+      assert.throws(() => validateEnvironment({ ...valid, [name]: value }), new RegExp(name));
+    }
+  }
+  assert.throws(() => validateEnvironment({ ...valid, REFRESH_JWT_SECRET: valid.ACCESS_JWT_SECRET }), /서로 다른/);
+  assert.throws(() => validateEnvironment({ MONGODB_URI: valid.MONGODB_URI, JWT_SECRET: valid.ACCESS_JWT_SECRET }), /ACCESS_JWT_SECRET/);
   for (const PORT of ["abc", "0", "65536", "1.5"]) {
     assert.throws(() => validateEnvironment({ ...valid, PORT }), /PORT/);
   }

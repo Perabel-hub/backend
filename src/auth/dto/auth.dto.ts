@@ -1,6 +1,6 @@
 import { ApiProperty } from "@nestjs/swagger";
 import { Transform } from "class-transformer";
-import { IsEmail, IsString, MaxLength, MinLength } from "class-validator";
+import { IsString, MaxLength, MinLength } from "class-validator";
 
 export class SignupDto {
   @ApiProperty({ example: "helloworld", maxLength: 30 })
@@ -51,9 +51,17 @@ export class AuthResponseDto {
   @ApiProperty({ description: "요청 시 Bearer 인증에 사용할 JWT" })
   accessToken!: string;
 
-  @ApiProperty({ description: "요청 시 Bearer 인증에 사용할 JWT" })
+  @ApiProperty({ description: "갱신·로그아웃 요청 본문에 사용할 7일 유효 JWT. 갱신 시 교체됩니다." })
   refreshToken!: string;
 
   @ApiProperty({ type: UserResponseDto })
   user!: UserResponseDto;
+}
+
+export class RefreshTokenDto {
+  @ApiProperty({ description: "로그인 또는 직전 갱신에서 받은 refreshToken", writeOnly: true, maxLength: 4096 })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(4096)
+  refreshToken!: string;
 }
