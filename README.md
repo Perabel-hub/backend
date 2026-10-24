@@ -38,44 +38,43 @@ npm run start:dev
 
 MongoDB 연결 및 아이디 고유 인덱스·세션 TTL 인덱스 생성이 끝나야 서버가 요청을 받습니다. MongoDB에 연결할 수 없거나 필수 설정이 없으면 시작에 실패합니다.
 
-## Docker로 실행 — MongoDB Atlas 사용
+## 개발용 Docker로 실행 — MongoDB Atlas 사용
 
 Docker Desktop을 켜고 프로젝트 폴더에서 실행하세요. 이 방법은 로컬 Node.js 설치가 필요하지 않습니다.
 
-`.env`에는 `MONGODB_URI`를 Atlas 연결 문자열로 설정하고 `ACCESS_JWT_SECRET`, `REFRESH_JWT_SECRET`을 입력해 두세요. 기존 Atlas 설정을 그대로 사용할 수 있습니다. Atlas의 Network Access에는 실행하는 컴퓨터의 공인 IP가 허용되어 있어야 합니다.
+`.env`에는 `MONGODB_URI`를 Atlas 연결 문자열로 설정하고 `ACCESS_JWT_SECRET`, `REFRESH_JWT_SECRET`을 입력해 두세요. Atlas의 Network Access에는 실행하는 컴퓨터의 공인 IP가 허용되어 있어야 합니다.
 
 ```bash
-docker compose up -d --build api
-docker compose ps
-docker compose logs -f api
+docker compose -f docker-compose.dev.yaml up -d --build backend
+docker compose -f docker-compose.dev.yaml ps
+docker compose -f docker-compose.dev.yaml logs -f backend
 ```
 
-`up`은 서버 컨테이너를 생성·실행하고, `--build`는 현재 소스로 이미지를 빌드하며, `-d`는 백그라운드 실행을 뜻합니다. 로그를 보는 중 `Control + C`를 눌러도 서버는 계속 실행됩니다.
+`-f`로 개발용 파일을 명시합니다. 기본 `docker-compose.yaml`은 Nginx와 인증서 설정을 사용하는 배포용 구성입니다. `--build`는 현재 소스로 이미지를 빌드하고, `-d`는 백그라운드에서 실행합니다. 로그를 보는 중 `Control + C`를 눌러도 서버는 계속 실행됩니다.
 
-`PORT=3000`이면 <http://localhost:3000/docs>에서 Scalar, <http://localhost:3000/ping>에서 서버 응답을 확인할 수 있습니다. 기존 `npm run start:dev` 서버가 같은 포트를 사용 중이면 종료하거나, 다음처럼 다른 외부 포트로 실행하세요.
+`.env`의 `PORT=3001`이면 <http://localhost:3001/docs>에서 Scalar, <http://localhost:3001/openapi.json>에서 OpenAPI 명세를 확인할 수 있습니다. `PORT`를 생략하면 외부 포트는 `3000`입니다. `/`와 `/ping` 경로는 구현되어 있지 않습니다.
+
+컨테이너 내부는 `HOST=0.0.0.0`, `PORT=3000`으로 고정하고, `ports`로 컴퓨터의 `127.0.0.1:${PORT:-3000}`에 연결합니다. `expose`만으로는 컴퓨터의 브라우저에서 접속할 수 없습니다. 다른 프로그램이 같은 포트를 사용 중이면 외부 포트를 바꾸세요.
 
 ```bash
-PORT=3002 docker compose up -d --build api
+PORT=3002 docker compose -f docker-compose.dev.yaml up -d --build backend
 ```
 
-이 경우 접속 주소는 <http://localhost:3002/docs>입니다. 컨테이너 내부 포트는 항상 `3000`이고 `.env`의 `PORT`는 컴퓨터에 공개할 포트를 정합니다.
+이 경우 접속 주소는 <http://localhost:3002/docs>입니다.
 
-코드 변경 후에는 다시 빌드합니다. `.env` 변경도 `up`으로 적용하세요. 단순 `restart`는 변경된 환경변수를 반영하지 않습니다.
+이 구성은 빌드한 서버를 실행하므로 코드 변경이 자동 반영되지 않습니다. 코드 변경 후에는 다시 빌드하고, `.env` 변경도 `up`으로 적용하세요. 단순 `restart`는 변경된 환경변수를 반영하지 않습니다.
 
 ```bash
-docker compose up -d --build api
+docker compose -f docker-compose.dev.yaml up -d --build backend
 ```
 
-중지 및 컨테이너 정리:
+서버 중지:
 
 ```bash
-docker compose stop api
-docker compose down
+docker compose -f docker-compose.dev.yaml stop backend
 ```
 
-Dockerfile은 빌드 후 실행에 필요한 의존성과 결과물만 최종 이미지에 넣고 일반 사용자로 실행합니다. `.dockerignore`가 `.env`, Git 정보, 로컬 `node_modules` 등을 빌드 대상에서 제외합니다. Compose가 실행 시 연결 주소와 비밀키를 전달합니다.
-
-컨테이너 안에서는 `HOST=0.0.0.0`으로 요청을 받고, 컴퓨터에서는 `127.0.0.1`에만 포트를 공개합니다. `mongodb` 서비스는 `local` 프로필 또는 명시적으로 해당 서비스를 선택할 때만 실행되므로 기본 Docker 실행은 Atlas를 사용하는 NestJS 서버만 띄웁니다.
+Dockerfile은 빌드 후 실행에 필요한 의존성과 결과물만 최종 이미지에 넣고 일반 사용자로 실행합니다. `.dockerignore`가 `.env`, Git 정보, 로컬 `node_modules` 등을 빌드 대상에서 제외하며 Compose가 실행 시 환경변수를 전달합니다. 상태 확인은 `/openapi.json`의 HTTP 응답을 사용합니다.
 
 ## API
 
