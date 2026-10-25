@@ -51,10 +51,9 @@ jobs:
             git fetch origin master
             git reset --hard origin/master
 
-            docker compose up -d --build --remove-orphans --force-recreate
-
+            docker compose up -d --build --remove-orphans
+            
             docker compose exec -T nginx nginx -t
-            docker compose exec -T nginx nginx -s reload
 
             docker compose ps
           EOF
