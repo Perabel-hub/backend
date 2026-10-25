@@ -28,6 +28,9 @@ test("MongoDB 회원가입·로그인 HTTP 통합 테스트", { timeout: 180000 
 
   const { AppModule } = await import("../dist/app.module.js");
   const { configureApp } = await import("../dist/app.config.js");
+  const { TossService } = await import("../dist/toss/toss.service.js");
+  // Auth tests must not request real third-party tokens during app initialization.
+  t.mock.method(TossService.prototype, "onModuleInit", async () => {});
   app = await NestFactory.create(AppModule, { logger: false, abortOnError: false });
   configureApp(app);
   await app.listen(0, "127.0.0.1");
@@ -38,6 +41,7 @@ test("MongoDB 회원가입·로그인 HTTP 통합 테스트", { timeout: 180000 
   t.beforeEach(() => app.get(ThrottlerStorage).onApplicationShutdown());
   const password = "CorrectHorseBatteryStaple1!";
   let signup;
+  let auth;
 
   async function request(path, { body, token } = {}) {
     const response = await fetch(`${base}${path}`, {
@@ -59,7 +63,18 @@ test("MongoDB 회원가입·로그인 HTTP 통합 테스트", { timeout: 180000 
     assert.equal(status, 200);
     assert.ok(data.paths["/auth/signup"].post);
     assert.ok(data.paths["/auth/login"].post);
-    assert.ok(data.paths["/auth/refresh"].post);
+    assert.ok(data.paths["/auth/accessToken"].post);
+    assert.equal(data.paths["/auth/token"], undefined);
+    assert.equal(data.paths["/auth/refresh"], undefined);
+    assert.equal(data.paths["/auth/login"].post.responses["200"].content["application/json"].schema.$ref,
+      "#/components/schemas/SessionResponseDto");
+    assert.equal(data.paths["/auth/signup"].post.responses["201"].content["application/json"].schema.$ref,
+      "#/components/schemas/SignupResponseDto");
+    assert.equal(data.components.schemas.SessionResponseDto.properties.accessToken, undefined);
+    assert.deepEqual(data.components.schemas.SessionResponseDto.required.sort(), ["refreshToken", "user"]);
+    assert.equal(data.paths["/auth/accessToken"].post.responses["200"].content["application/json"].schema.$ref,
+      "#/components/schemas/AccessTokenResponseDto");
+    assert.deepEqual(data.components.schemas.AccessTokenResponseDto.required, ["accessToken"]);
     assert.ok(data.paths["/auth/logout"].post.responses["204"]);
     assert.deepEqual(data.paths["/auth/me"].get.security, [{ bearer: [] }]);
     assert.equal(data.components.schemas.SignupDto.properties.password.minLength, 8);
@@ -76,9 +91,10 @@ test("MongoDB 회원가입·로그인 HTTP 통합 테스트", { timeout: 180000 
     signup = result.data;
     assert.equal(signup.user.userId, "hellouser");
     assert.deepEqual(Object.keys(signup.user).sort(), ["createdAt", "id", "userId"]);
-    assert.equal(typeof signup.accessToken, "string");
-    assert.equal(typeof signup.refreshToken, "string");
-    assert.deepEqual(Object.keys(signup).sort(), ["accessToken", "refreshToken", "user"]);
+    assert.equal(signup.accessToken, undefined);
+    assert.equal(signup.refreshToken, undefined);
+    assert.deepEqual(Object.keys(signup), ["user"]);
+    assert.equal(await sessions.countDocuments(), 0);
     const stored = await users.findById(signup.user.id).select("+passwordHash").lean();
     assert.match(stored.passwordHash, /^\$argon2id\$/);
     assert.ok(await argon2.verify(stored.passwordHash, password));
@@ -86,19 +102,27 @@ test("MongoDB 회원가입·로그인 HTTP 통합 테스트", { timeout: 180000 
     assert.equal((await users.findById(signup.user.id).lean()).passwordHash, undefined);
   });
 
-  await t.test("로그인 토큰으로 내 정보를 조회한다", async () => {
+  await t.test("로그인은 refreshToken만 발급하고 별도 API에서 accessToken을 받아 내 정보를 조회한다", async () => {
     const { status, data, headers } = await request("/auth/login", {
       body: { id: "HELLOUSER ", password },
     });
     assert.equal(status, 200);
     assert.equal(headers.get("cache-control"), "no-store");
     assert.deepEqual(data.user, signup.user);
-    const payload = await jwt.verifyAsync(data.accessToken);
+    assert.deepEqual(Object.keys(data).sort(), ["refreshToken", "user"]);
+    assert.equal((await request("/auth/me", { token: data.refreshToken })).status, 401);
+    const issued = await request("/auth/accessToken", { body: { refreshToken: data.refreshToken } });
+    assert.equal(issued.status, 200);
+    assert.equal(issued.headers.get("cache-control"), "no-store");
+    assert.deepEqual(Object.keys(issued.data), ["accessToken"]);
+    auth = { ...data, ...issued.data };
+    const payload = await jwt.verifyAsync(issued.data.accessToken);
     assert.equal(payload.sub, signup.user.id);
+    assert.equal(payload.sid, jwt.decode(data.refreshToken).sid);
     assert.equal(payload.type, "access");
     assert.equal(payload.exp - payload.iat, 900);
     assert.equal(payload.passwordHash, undefined);
-    const profile = await request("/auth/me", { token: data.accessToken });
+    const profile = await request("/auth/me", { token: issued.data.accessToken });
     assert.equal(profile.status, 200);
     assert.equal(profile.headers.get("cache-control"), "no-store");
     assert.deepEqual(profile.data, signup.user);
@@ -146,10 +170,13 @@ test("MongoDB 회원가입·로그인 HTTP 통합 테스트", { timeout: 180000 
   async function login() {
     const result = await request("/auth/login", { body: { id: "hellouser", password } });
     assert.equal(result.status, 200);
-    return result.data;
+    assert.deepEqual(Object.keys(result.data).sort(), ["refreshToken", "user"]);
+    const issued = await refresh(result.data.refreshToken);
+    assert.equal(issued.status, 200);
+    return { ...result.data, ...issued.data };
   }
 
-  const refresh = (refreshToken) => request("/auth/refresh", { body: { refreshToken } });
+  const refresh = (refreshToken) => request("/auth/accessToken", { body: { refreshToken } });
   const logout = (refreshToken) => request("/auth/logout", { body: { refreshToken } });
   const profile = (accessToken) => request("/auth/me", { token: accessToken });
   const claims = (token) => {
@@ -158,58 +185,99 @@ test("MongoDB 회원가입·로그인 HTTP 통합 테스트", { timeout: 180000 
   };
 
   await t.test("refreshToken은 별도 키로 서명되고 해시만 저장하며 TTL 인덱스로 정리한다", async () => {
-    const access = await jwt.verifyAsync(signup.accessToken);
-    const payload = await jwt.verifyAsync(signup.refreshToken, { secret: process.env.REFRESH_JWT_SECRET });
+    const payload = await jwt.verifyAsync(auth.refreshToken, { secret: process.env.REFRESH_JWT_SECRET });
     assert.equal(payload.type, "refresh");
     assert.equal(payload.sub, signup.user.id);
-    assert.equal(payload.sid, access.sid);
     assert.equal(payload.exp - payload.iat, 7 * 24 * 60 * 60);
-    await assert.rejects(jwt.verifyAsync(signup.refreshToken));
+    await assert.rejects(jwt.verifyAsync(auth.refreshToken));
     const session = await sessions.findById(payload.sid).select("+refreshTokenHash").lean();
-    assert.equal(session.refreshTokenHash, createHash("sha256").update(signup.refreshToken).digest("hex"));
+    assert.equal(session.refreshTokenHash, createHash("sha256").update(auth.refreshToken).digest("hex"));
     assert.equal(session.expiresAt.getTime(), payload.exp * 1000);
-    assert.equal(JSON.stringify(session).includes(signup.refreshToken), false);
+    assert.equal(JSON.stringify(session).includes(auth.refreshToken), false);
     assert.equal((await sessions.findById(payload.sid).lean()).refreshTokenHash, undefined);
     assert.ok((await sessions.collection.indexes()).some((index) => index.key.expiresAt === 1 && index.expireAfterSeconds === 0));
   });
 
-  await t.test("accessToken 만료 후에도 갱신하고 같은 초에도 매번 다른 토큰을 발급한다", async () => {
+  await t.test("access 발급은 refresh 해시와 로그인 시 정해진 만료 시각을 변경하지 않는다", async () => {
+    const sid = jwt.decode(auth.refreshToken).sid;
+    const before = await sessions.findById(sid).select("+refreshTokenHash").lean();
+    // Give the stored expiry an earlier value to detect accidental lifetime extension.
+    const expiresAt = new Date(before.expiresAt.getTime() - 60000);
+    await sessions.updateOne({ _id: sid }, { $set: { expiresAt } });
+    for (let i = 0; i < 3; i++) {
+      const issued = await refresh(auth.refreshToken);
+      assert.equal(issued.status, 200);
+      assert.deepEqual(Object.keys(issued.data), ["accessToken"]);
+      assert.equal((await profile(issued.data.accessToken)).status, 200);
+    }
+    const after = await sessions.findById(sid).select("+refreshTokenHash").lean();
+    assert.equal(after.refreshTokenHash, before.refreshTokenHash);
+    assert.equal(after.expiresAt.getTime(), expiresAt.getTime());
+  });
+
+  await t.test("최초 access 발급 전에도 로그아웃하면 발급할 수 없다", async () => {
+    const result = await request("/auth/login", { body: { id: "hellouser", password } });
+    assert.equal(result.status, 200);
+    assert.equal((await logout(result.data.refreshToken)).status, 204);
+    assert.equal((await refresh(result.data.refreshToken)).status, 401);
+  });
+
+  await t.test("저장된 해시와 다른 refresh는 거부하고 원래 세션은 유지한다", async () => {
+    const original = await login();
+    const wrong = await jwt.signAsync({ ...claims(original.refreshToken), jti: randomUUID() }, {
+      secret: process.env.REFRESH_JWT_SECRET,
+    });
+    assert.equal((await refresh(wrong)).status, 401);
+    assert.equal((await profile(original.accessToken)).status, 200);
+    assert.equal((await refresh(original.refreshToken)).status, 200);
+  });
+
+  await t.test("기존 token과 refresh 경로는 제거되어 404를 반환한다", async () => {
+    for (const path of ["/auth/token", "/auth/refresh"]) {
+      assert.equal((await request(path, { body: { refreshToken: auth.refreshToken } })).status, 404);
+    }
+  });
+
+  await t.test("accessToken 만료 후 같은 refresh로 갱신하고 매번 다른 access를 발급한다", async () => {
     const original = await login();
     const expired = await jwt.signAsync(claims(original.accessToken), { expiresIn: -1 });
     assert.equal((await profile(expired)).status, 401);
     const first = await refresh(original.refreshToken);
+    const second = await refresh(original.refreshToken);
     assert.equal(first.status, 200);
-    assert.equal(first.headers.get("cache-control"), "no-store");
-    assert.deepEqual(first.data.user, signup.user);
-    assert.notEqual(first.data.refreshToken, original.refreshToken);
-    assert.notEqual(first.data.accessToken, original.accessToken);
-    assert.equal((await profile(first.data.accessToken)).status, 200);
-    const second = await refresh(first.data.refreshToken);
     assert.equal(second.status, 200);
-    assert.notEqual(second.data.refreshToken, first.data.refreshToken);
-    assert.equal(jwt.decode(second.data.refreshToken).sid, jwt.decode(original.refreshToken).sid);
+    assert.equal(first.headers.get("cache-control"), "no-store");
+    assert.deepEqual(Object.keys(first.data), ["accessToken"]);
+    assert.notEqual(first.data.accessToken, original.accessToken);
+    assert.notEqual(second.data.accessToken, first.data.accessToken);
+    for (const token of [original.accessToken, first.data.accessToken, second.data.accessToken]) {
+      assert.equal((await profile(token)).status, 200);
+      const payload = jwt.decode(token);
+      assert.equal(payload.sid, jwt.decode(original.refreshToken).sid);
+      assert.equal(payload.exp - payload.iat, 900);
+    }
   });
 
-  await t.test("교체한 refreshToken을 재사용하면 해당 세션 전체를 폐기한다", async () => {
+  await t.test("같은 refresh로 발급한 모든 access는 로그아웃 후 사용할 수 없다", async () => {
     const original = await login();
-    const other = await login();
-    const rotated = await refresh(original.refreshToken);
-    assert.equal(rotated.status, 200);
+    const first = await refresh(original.refreshToken);
+    const second = await refresh(original.refreshToken);
+    assert.equal(first.status, 200);
+    assert.equal(second.status, 200);
+    assert.equal((await logout(original.refreshToken)).status, 204);
+    for (const token of [original.accessToken, first.data.accessToken, second.data.accessToken]) {
+      assert.equal((await profile(token)).status, 401);
+    }
     assert.equal((await refresh(original.refreshToken)).status, 401);
-    assert.equal((await refresh(rotated.data.refreshToken)).status, 401);
-    assert.equal((await profile(original.accessToken)).status, 401);
-    assert.equal((await profile(rotated.data.accessToken)).status, 401);
-    assert.equal((await profile(other.accessToken)).status, 200);
-    assert.equal((await refresh(other.refreshToken)).status, 200);
   });
 
-  await t.test("동시 갱신은 한 요청만 성공하고 재사용 감지로 세션을 폐기한다", async () => {
+  await t.test("같은 refresh로 동시에 발급해도 모두 성공하며 세션을 유지한다", async () => {
     const original = await login();
     const results = await Promise.all([refresh(original.refreshToken), refresh(original.refreshToken)]);
-    assert.deepEqual(results.map(({ status }) => status).sort(), [200, 401]);
-    const winner = results.find(({ status }) => status === 200).data;
-    assert.equal((await profile(winner.accessToken)).status, 401);
-    assert.equal((await refresh(winner.refreshToken)).status, 401);
+    assert.deepEqual(results.map(({ status }) => status), [200, 200]);
+    assert.notEqual(results[0].data.accessToken, results[1].data.accessToken);
+    for (const result of results) assert.equal((await profile(result.data.accessToken)).status, 200);
+    assert.equal((await refresh(original.refreshToken)).status, 200);
   });
 
   await t.test("로그아웃은 해당 세션만 즉시 폐기하고 반복 요청에도 204를 반환한다", async () => {
@@ -227,13 +295,13 @@ test("MongoDB 회원가입·로그인 HTTP 통합 테스트", { timeout: 180000 
 
   await t.test("로그아웃과 갱신이 동시에 실행되어도 세션이 되살아나지 않는다", async () => {
     const original = await login();
-    const [rotated, loggedOut] = await Promise.all([refresh(original.refreshToken), logout(original.refreshToken)]);
+    const [issued, loggedOut] = await Promise.all([refresh(original.refreshToken), logout(original.refreshToken)]);
     assert.equal(loggedOut.status, 204);
-    assert.ok([200, 401].includes(rotated.status));
+    assert.ok([200, 401].includes(issued.status));
     assert.equal((await profile(original.accessToken)).status, 401);
-    if (rotated.status === 200) {
-      assert.equal((await profile(rotated.data.accessToken)).status, 401);
-      assert.equal((await refresh(rotated.data.refreshToken)).status, 401);
+    if (issued.status === 200) {
+      assert.equal((await profile(issued.data.accessToken)).status, 401);
+      assert.equal((await refresh(original.refreshToken)).status, 401);
     }
     assert.equal(await sessions.findById(jwt.decode(original.refreshToken).sid), null);
   });
@@ -248,16 +316,18 @@ test("MongoDB 회원가입·로그인 HTTP 통합 테스트", { timeout: 180000 
   await t.test("삭제된 회원은 기존 accessToken과 refreshToken을 사용할 수 없다", async () => {
     const result = await request("/auth/login", { body: { id: "race@example.com", password } });
     assert.equal(result.status, 200);
+    const issued = await refresh(result.data.refreshToken);
+    assert.equal(issued.status, 200);
     await users.deleteOne({ _id: result.data.user.id });
-    assert.equal((await profile(result.data.accessToken)).status, 401);
+    assert.equal((await profile(issued.data.accessToken)).status, 401);
     assert.equal((await refresh(result.data.refreshToken)).status, 401);
   });
 
   await t.test("refreshToken을 Bearer 인증에, accessToken을 갱신·로그아웃에 사용할 수 없다", async () => {
-    assert.equal((await profile(signup.refreshToken)).status, 401);
-    assert.equal((await refresh(signup.accessToken)).status, 401);
-    assert.equal((await logout(signup.accessToken)).status, 401);
-    assert.equal((await profile(signup.accessToken)).status, 200);
+    assert.equal((await profile(auth.refreshToken)).status, 401);
+    assert.equal((await refresh(auth.accessToken)).status, 401);
+    assert.equal((await logout(auth.accessToken)).status, 401);
+    assert.equal((await profile(auth.accessToken)).status, 200);
   });
 
   for (const [name, payloadOverride, options] of [
@@ -275,7 +345,7 @@ test("MongoDB 회원가입·로그인 HTTP 통합 테스트", { timeout: 180000 
   ]) {
     await t.test(`${name} 토큰을 인증·갱신·로그아웃에서 거부한다`, async () => {
       for (const type of ["access", "refresh"]) {
-        const token = await jwt.signAsync({ ...claims(signup[`${type}Token`]), ...payloadOverride }, {
+        const token = await jwt.signAsync({ ...claims(auth[`${type}Token`]), ...payloadOverride }, {
           secret: type === "access" ? process.env.ACCESS_JWT_SECRET : process.env.REFRESH_JWT_SECRET,
           ...options,
         });
@@ -290,7 +360,7 @@ test("MongoDB 회원가입·로그인 HTTP 통합 테스트", { timeout: 180000 
     const signer = new JwtService();
     assert.equal((await request("/auth/me")).status, 401);
     for (const type of ["access", "refresh"]) {
-      const token = await signer.signAsync(claims(signup[`${type}Token`]), {
+      const token = await signer.signAsync(claims(auth[`${type}Token`]), {
         secret: type === "access" ? process.env.ACCESS_JWT_SECRET : process.env.REFRESH_JWT_SECRET,
         algorithm: "HS256", issuer: "perabel-api", audience: "perabel-client",
       });
@@ -302,16 +372,18 @@ test("MongoDB 회원가입·로그인 HTTP 통합 테스트", { timeout: 180000 
   });
 
   await t.test("갱신·로그아웃 본문의 누락·객체·추가 필드·과도한 길이를 거부한다", async () => {
-    for (const path of ["/auth/refresh", "/auth/logout"]) {
+    for (const path of ["/auth/accessToken", "/auth/logout"]) {
+      app.get(ThrottlerStorage).onApplicationShutdown();
       for (const body of [{}, { refreshToken: "" }, { refreshToken: null }, { refreshToken: { $ne: null } },
-        { refreshToken: 123 }, { refreshToken: "a".repeat(4097) }, { refreshToken: signup.refreshToken, admin: true }]) {
+        { refreshToken: 123 }, { refreshToken: "a".repeat(4097) }, { refreshToken: auth.refreshToken, admin: true }]) {
         assert.equal((await request(path, { body })).status, 400);
       }
     }
   });
 
   await t.test("갱신·로그아웃 반복 요청에도 요청 제한을 적용한다", async () => {
-    for (const path of ["/auth/refresh", "/auth/logout"]) {
+    for (const path of ["/auth/accessToken", "/auth/logout"]) {
+      app.get(ThrottlerStorage).onApplicationShutdown();
       for (let attempt = 0; attempt < 10; attempt++) {
         assert.equal((await request(path, { body: { refreshToken: "invalid-token" } })).status, 401);
       }
@@ -319,6 +391,19 @@ test("MongoDB 회원가입·로그인 HTTP 통합 테스트", { timeout: 180000 
       assert.equal(result.status, 429);
       assert.ok(Number(result.headers.get("retry-after")) > 0);
     }
+  });
+
+  await t.test("refresh JWT 만료는 세션이 남아 있어도 거부하고 세션을 변경하지 않는다", async () => {
+    const original = await login();
+    const expired = await jwt.signAsync(claims(original.refreshToken), {
+      secret: process.env.REFRESH_JWT_SECRET, expiresIn: -1,
+    });
+    const sid = jwt.decode(original.refreshToken).sid;
+    await sessions.updateOne({ _id: sid }, {
+      $set: { refreshTokenHash: createHash("sha256").update(expired).digest("hex") },
+    });
+    assert.equal((await refresh(expired)).status, 401);
+    assert.ok(await sessions.exists({ _id: sid }));
   });
 
   await t.test("반복 로그인 시도는 429로 제한된다", async () => {

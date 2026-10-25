@@ -14,7 +14,7 @@ import {
 import { ThrottlerGuard } from "@nestjs/throttler";
 import { AccessTokenGuard, type AuthenticatedRequest } from "./auth.guard.js";
 import { AuthService } from "./auth.service.js";
-import { AuthResponseDto, LoginDto, RefreshTokenDto, SignupDto, UserResponseDto } from "./dto/auth.dto.js";
+import { AccessTokenResponseDto, LoginDto, RefreshTokenDto, SessionResponseDto, SignupDto, SignupResponseDto, UserResponseDto } from "./dto/auth.dto.js";
 
 @ApiTags("Auth")
 @Controller("auth")
@@ -24,12 +24,12 @@ export class AuthController {
   @Post("signup")
   @UseGuards(ThrottlerGuard)
   @Header("Cache-Control", "no-store")
-  @ApiOperation({ summary: "아이디와 비밀번호로 회원가입" })
-  @ApiCreatedResponse({ type: AuthResponseDto })
+  @ApiOperation({ summary: "아이디와 비밀번호로 회원가입", description: "회원 정보만 반환합니다. 가입 후 POST /auth/login에서 refreshToken을 발급받으세요." })
+  @ApiCreatedResponse({ type: SignupResponseDto })
   @ApiBadRequestResponse({ description: "아이디 또는 비밀번호 형식이 잘못되었습니다." })
   @ApiConflictResponse({ description: "이미 사용 중인 아이디입니다." })
   @ApiTooManyRequestsResponse({ description: "같은 IP에서 1분에 10회까지 요청할 수 있습니다." })
-  signup(@Body() dto: SignupDto): Promise<AuthResponseDto> {
+  signup(@Body() dto: SignupDto): Promise<SignupResponseDto> {
     return this.auth.signup(dto);
   }
 
@@ -37,26 +37,29 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @UseGuards(ThrottlerGuard)
   @Header("Cache-Control", "no-store")
-  @ApiOperation({ summary: "로그인하고 accessToken(15분)과 refreshToken(7일) 발급" })
-  @ApiOkResponse({ type: AuthResponseDto })
+  @ApiOperation({ summary: "로그인하고 refreshToken(7일) 발급", description: "accessToken은 발급하지 않습니다. 받은 refreshToken으로 POST /auth/accessToken을 호출하세요." })
+  @ApiOkResponse({ type: SessionResponseDto })
   @ApiBadRequestResponse({ description: "입력 형식이 잘못되었습니다." })
   @ApiUnauthorizedResponse({ description: "아이디 또는 비밀번호가 올바르지 않습니다." })
   @ApiTooManyRequestsResponse({ description: "같은 IP에서 1분에 10회까지 요청할 수 있습니다." })
-  login(@Body() dto: LoginDto): Promise<AuthResponseDto> {
+  login(@Body() dto: LoginDto): Promise<SessionResponseDto> {
     return this.auth.login(dto);
   }
 
-  @Post("refresh")
+  @Post("accessToken")
   @HttpCode(HttpStatus.OK)
   @UseGuards(ThrottlerGuard)
   @Header("Cache-Control", "no-store")
-  @ApiOperation({ summary: "refreshToken을 한 번 사용해 두 토큰을 새로 발급" })
-  @ApiOkResponse({ type: AuthResponseDto })
+  @ApiOperation({
+    summary: "refreshToken으로 accessToken(15분) 발급·재발급",
+    description: "로그인에서 받은 refreshToken을 검증하고 accessToken만 반환합니다. refreshToken과 만료 시각은 변경하지 않으며, 로그아웃 또는 만료 전까지 같은 refreshToken을 반복 사용할 수 있습니다.",
+  })
+  @ApiOkResponse({ type: AccessTokenResponseDto })
   @ApiBadRequestResponse({ description: "refreshToken 입력 형식이 잘못되었습니다." })
-  @ApiUnauthorizedResponse({ description: "갱신 토큰이 만료·폐기되었거나 이미 사용되었습니다." })
+  @ApiUnauthorizedResponse({ description: "refreshToken이 유효하지 않거나 로그인 세션이 만료·폐기되었습니다." })
   @ApiTooManyRequestsResponse({ description: "같은 IP에서 1분에 10회까지 요청할 수 있습니다." })
-  refresh(@Body() dto: RefreshTokenDto): Promise<AuthResponseDto> {
-    return this.auth.refresh(dto.refreshToken);
+  issueAccessToken(@Body() dto: RefreshTokenDto): Promise<AccessTokenResponseDto> {
+    return this.auth.issueAccessToken(dto.refreshToken);
   }
 
   @Post("logout")

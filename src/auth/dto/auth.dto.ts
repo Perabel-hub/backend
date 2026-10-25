@@ -47,19 +47,23 @@ export class UserResponseDto {
   createdAt!: Date;
 }
 
-export class AuthResponseDto {
-  @ApiProperty({ description: "요청 시 Bearer 인증에 사용할 JWT" })
-  accessToken!: string;
-
-  @ApiProperty({ description: "갱신·로그아웃 요청 본문에 사용할 7일 유효 JWT. 갱신 시 교체됩니다." })
-  refreshToken!: string;
-
+export class SignupResponseDto {
   @ApiProperty({ type: UserResponseDto })
   user!: UserResponseDto;
 }
 
+export class SessionResponseDto extends SignupResponseDto {
+  @ApiProperty({ description: "로그인 시 발급되는 7일 유효 JWT. accessToken 재발급에도 같은 값을 사용하며 로그아웃 시 폐기됩니다." })
+  refreshToken!: string;
+}
+
+export class AccessTokenResponseDto {
+  @ApiProperty({ description: "요청 시 Bearer 인증에 사용할 15분 유효 JWT" })
+  accessToken!: string;
+}
+
 export class RefreshTokenDto {
-  @ApiProperty({ description: "로그인 또는 직전 갱신에서 받은 refreshToken", writeOnly: true, maxLength: 4096 })
+  @ApiProperty({ description: "로그인에서 받은 refreshToken. 유효기간 동안 같은 값을 사용합니다.", writeOnly: true, maxLength: 4096 })
   @IsString()
   @MinLength(1)
   @MaxLength(4096)
