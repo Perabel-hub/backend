@@ -23,4 +23,9 @@ test("설정이 없거나 잘못되면 시작 전에 실패한다", () => {
   }
   assert.equal(validateEnvironment(valid).PORT, 3000);
   assert.equal(validateEnvironment({ ...valid, PORT: "4000" }).PORT, 4000);
+  assert.equal(validateEnvironment(valid).TRUST_PROXY_HOPS, 0);
+  assert.equal(validateEnvironment({ ...valid, TRUST_PROXY_HOPS: "1" }).TRUST_PROXY_HOPS, 1);
+  for (const TRUST_PROXY_HOPS of ["abc", "-1", "1.5", "Infinity"]) {
+    assert.throws(() => validateEnvironment({ ...valid, TRUST_PROXY_HOPS }), /TRUST_PROXY_HOPS/);
+  }
 });

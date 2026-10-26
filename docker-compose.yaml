@@ -7,6 +7,7 @@ services:
       - "3001"
     environment:
       TZ: Asia/Seoul
+      TRUST_PROXY_HOPS: "1"
       MONGODB_URI: "${MONGODB_URI}"
       ACCESS_JWT_SECRET: "${ACCESS_JWT_SECRET}"
       REFRESH_JWT_SECRET: "${REFRESH_JWT_SECRET}"

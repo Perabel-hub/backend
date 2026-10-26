@@ -3,6 +3,7 @@ services:
     build: .
     environment:
       TZ: Asia/Seoul
+      TRUST_PROXY_HOPS: "0"
       HOST: 0.0.0.0
       PORT: "3000"
     env_file:

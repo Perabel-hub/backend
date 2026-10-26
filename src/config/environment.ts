@@ -3,6 +3,7 @@ export function validateEnvironment(config: Record<string, unknown>) {
   const accessSecret = config.ACCESS_JWT_SECRET;
   const refreshSecret = config.REFRESH_JWT_SECRET;
   const port = Number(config.PORT ?? 3000);
+  const proxyHops = Number(config.TRUST_PROXY_HOPS ?? 0);
 
   if (typeof uri !== "string" || !(uri.startsWith("mongodb://") || uri.startsWith("mongodb+srv://"))) {
     throw new Error("MONGODB_URI에 MongoDB 연결 주소를 설정하세요.");
@@ -22,5 +23,9 @@ export function validateEnvironment(config: Record<string, unknown>) {
     throw new Error("PORT는 1~65535 사이 정수여야 합니다.");
   }
 
-  return { ...config, PORT: port, MONGODB_URI: uri, ACCESS_JWT_SECRET: accessSecret, REFRESH_JWT_SECRET: refreshSecret };
+  if (!Number.isSafeInteger(proxyHops) || proxyHops < 0) {
+    throw new Error("TRUST_PROXY_HOPS는 0 이상의 정수여야 합니다.");
+  }
+
+  return { ...config, PORT: port, TRUST_PROXY_HOPS: proxyHops, MONGODB_URI: uri, ACCESS_JWT_SECRET: accessSecret, REFRESH_JWT_SECRET: refreshSecret };
 }

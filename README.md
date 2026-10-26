@@ -76,6 +76,25 @@ docker compose -f docker-compose.dev.yaml stop backend
 
 Dockerfile은 빌드 후 실행에 필요한 의존성과 결과물만 최종 이미지에 넣고 일반 사용자로 실행합니다. `.dockerignore`가 `.env`, Git 정보, 로컬 `node_modules` 등을 빌드 대상에서 제외하며 Compose가 실행 시 환경변수를 전달합니다. 상태 확인은 `/openapi.json`의 HTTP 응답을 사용합니다.
 
+## API 요청 로그
+
+요청이 들어오면 NestJS의 `HTTP` 로그에 HTTP 메서드, API 경로, 요청 IP가 한 줄로 기록됩니다. 인증 실패나 없는 경로의 요청도 기록하며, 요청 본문·인증 헤더·쿼리 값은 기록하지 않습니다.
+
+```text
+[HTTP] {"method":"POST","path":"/auth/login","ip":"203.0.113.10"}
+```
+
+로컬 실행에서는 실행 터미널에서, Docker에서는 아래 명령으로 확인합니다.
+
+```bash
+# 운영
+docker compose logs -f backend
+# 개발
+docker compose -f docker-compose.dev.yaml logs -f backend
+```
+
+`TRUST_PROXY_HOPS`는 신뢰할 앞단 프록시 수이며 기본값은 `0`입니다. 운영 Compose는 Nginx 한 대를 거치므로 `1`, 개발 Compose는 직접 접속하므로 `0`으로 지정합니다. 운영에서는 Nginx가 `X-Forwarded-For`에 덧붙인 클라이언트 IP를 사용합니다. 이 설정은 백엔드에 직접 외부 접속할 수 없고 모든 외부 요청이 Nginx를 거치는 현재 구성을 전제로 합니다. 프록시 구성이 바뀌면 이 값도 함께 확인하세요.
+
 ## API
 
 | 메서드 | 경로 | 기능 | 인증 |

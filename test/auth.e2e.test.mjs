@@ -410,7 +410,7 @@ test("MongoDB 회원가입·로그인 HTTP 통합 테스트", { timeout: 180000 
     let result;
     for (let attempt = 0; attempt < 11; attempt++) {
       result = await request("/auth/login", {
-        body: { id: "hellouser", password: "wrong" },
+        body: { id: "hellouser", password: "wrong-password" },
       });
       if (result.status === 429) break;
       assert.equal(result.status, 401);
