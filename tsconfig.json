@@ -5,6 +5,9 @@
     "target": "ES2023",
     "outDir": "./dist",
     "rootDir": "./src",
+    "paths": {
+      "#src/*": ["./src/*"]
+    },
     "experimentalDecorators": true,
     "emitDecoratorMetadata": true,
     "esModuleInterop": true,

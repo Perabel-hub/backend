@@ -3,12 +3,12 @@ import { ConfigService } from "@nestjs/config";
 import { JwtModule } from "@nestjs/jwt";
 import { MongooseModule } from "@nestjs/mongoose";
 import { ThrottlerGuard, ThrottlerModule } from "@nestjs/throttler";
-import { User, UserSchema } from "../users/user.schema.js";
+import { User, UserSchema } from "#src/users/user.schema.js";
 import { AccessTokenGuard } from "./auth.guard.js";
 import { AuthController } from "./auth.controller.js";
 import { AuthService } from "./auth.service.js";
 import { AuthSession, AuthSessionSchema } from "./auth-session.schema.js";
-import { ACCESS_TOKEN_TTL_SECONDS, JWT_AUDIENCE, JWT_ISSUER } from "./auth.constants.js";
+import { ACCESS_TOKEN_TTL_SECONDS, JWT_AUDIENCE, JWT_ISSUER } from "#src/constants.js";
 
 @Module({
   imports: [

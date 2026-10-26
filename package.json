@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "imports": {
+    "#src/*": "./dist/*"
+  },
   "description": "NestJS와 MongoDB 기반 회원가입·로그인 API",
   "engines": {
     "node": ">=22"

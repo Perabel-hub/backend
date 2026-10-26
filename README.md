@@ -34,7 +34,7 @@ MongoDB Atlas를 쓰면 `MONGODB_URI`를 Atlas에서 제공하는 연결 문자�
 npm run start:dev
 ```
 
-기본 `.env` 설정에서는 <http://localhost:3000/docs>에서 Scalar가 열립니다. 로컬 npm 실행에서는 서버가 기본적으로 `127.0.0.1`에 바인딩하며, `HOST`로 변경할 수 있습니다. `PORT`를 생략하면 `3001`, `VERSION`을 생략하면 `1.0.0`입니다. 환경변수를 바꾸면 서버를 재시작하세요. 터미널에서 지정한 환경변수는 `.env`보다 우선합니다.
+기본 `.env` 설정에서는 <http://localhost:3000/docs>에서 Scalar가 열립니다. 로컬 npm 실행에서는 서버가 기본적으로 `127.0.0.1`에 바인딩하며, `HOST`로 변경할 수 있습니다. `PORT`를 생략하면 `3000`, `VERSION`을 생략하면 `1.0.0`입니다. 환경변수를 바꾸면 서버를 재시작하세요. 터미널에서 지정한 환경변수는 `.env`보다 우선합니다.
 
 MongoDB 연결 및 아이디 고유 인덱스·세션 TTL 인덱스 생성이 끝나야 서버가 요청을 받습니다. MongoDB에 연결할 수 없거나 필수 설정이 없으면 시작에 실패합니다.
 
@@ -169,6 +169,14 @@ OpenAPI 명세는 `/openapi.json`에 있습니다. Scalar UI를 처음 불러올
 요청 제한은 서버 메모리에 저장됩니다. 여러 서버로 배포할 때는 공유 저장소와 신뢰할 프록시 범위를 설정해야 합니다. 운영에서는 HTTPS와 인증이 설정된 MongoDB를 사용하세요. 비밀번호 재설정과 전체 기기 로그아웃 API는 이 구현에 포함하지 않습니다.
 
 ## 빌드와 테스트
+
+다른 폴더의 소스는 `src` 기준 별칭인 `#src/`로 가져올 수 있습니다. 예를 들어 `src/constants.ts`는 다음처럼 참조합니다.
+
+```ts
+import { REFRESH_TOKEN_TTL_SECONDS, JWT_ISSUER, JWT_AUDIENCE } from "#src/constants.js";
+```
+
+`tsconfig.json`의 `paths`는 TypeScript가 `src`의 원본 파일을 찾도록 하고, `package.json`의 `imports`는 Node.js가 `dist`의 빌드 결과를 찾도록 합니다. import에는 `.js` 확장자를 사용합니다. 같은 폴더의 파일은 기존 `./` 상대경로도 사용할 수 있습니다.
 
 ```bash
 npm run build
