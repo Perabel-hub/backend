@@ -24,7 +24,7 @@ export class AuthController {
   @Post("signup")
   @UseGuards(ThrottlerGuard)
   @Header("Cache-Control", "no-store")
-  @ApiOperation({ summary: "아이디와 비밀번호로 회원가입", description: "회원 정보만 반환합니다. 가입 후 POST /auth/login에서 refreshToken을 발급받으세요." })
+  @ApiOperation({ summary: "아이디와 비밀번호로 회원가입", description: "회원 정보만 반환합니다." })
   @ApiCreatedResponse({ type: SignupResponseDto })
   @ApiBadRequestResponse({ description: "아이디 또는 비밀번호 형식이 잘못되었습니다." })
   @ApiConflictResponse({ description: "이미 사용 중인 아이디입니다." })
@@ -37,7 +37,7 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @UseGuards(ThrottlerGuard)
   @Header("Cache-Control", "no-store")
-  @ApiOperation({ summary: "로그인하고 refreshToken(7일) 발급", description: "accessToken은 발급하지 않습니다. 받은 refreshToken으로 POST /auth/accessToken을 호출하세요." })
+  @ApiOperation({ summary: "로그인하고 refresh 토큰 발급", description: "받은 refreshToken으로 /auth/accessToken을 호출하세요." })
   @ApiOkResponse({ type: SessionResponseDto })
   @ApiBadRequestResponse({ description: "입력 형식이 잘못되었습니다." })
   @ApiUnauthorizedResponse({ description: "아이디 또는 비밀번호가 올바르지 않습니다." })
@@ -51,8 +51,8 @@ export class AuthController {
   @UseGuards(ThrottlerGuard)
   @Header("Cache-Control", "no-store")
   @ApiOperation({
-    summary: "refreshToken으로 accessToken(15분) 발급·재발급",
-    description: "로그인에서 받은 refreshToken을 검증하고 accessToken만 반환합니다. refreshToken과 만료 시각은 변경하지 않으며, 로그아웃 또는 만료 전까지 같은 refreshToken을 반복 사용할 수 있습니다.",
+    summary: "refreshToken으로 accessToken 발급",
+    description: "로그인에서 받은 refreshToken을 검증하고 accessToken만 반환합니다.",
   })
   @ApiOkResponse({ type: AccessTokenResponseDto })
   @ApiBadRequestResponse({ description: "refreshToken 입력 형식이 잘못되었습니다." })

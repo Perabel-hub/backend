@@ -4,8 +4,9 @@ services:
     env_file:
       - .env
     expose:
-      - "3000"
+      - "3001"
     environment:
+      TZ: Asia/Seoul
       MONGODB_URI: "${MONGODB_URI}"
       ACCESS_JWT_SECRET: "${ACCESS_JWT_SECRET}"
       REFRESH_JWT_SECRET: "${REFRESH_JWT_SECRET}"

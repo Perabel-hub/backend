@@ -109,7 +109,9 @@ export class AuthService implements OnModuleInit {
     if (!session || !user) {
       throw new UnauthorizedException("유효하지 않거나 만료된 로그인입니다.");
     }
-    return payload.sub;
+
+    const userId = payload.sub;
+    return userId;
   }
 
   private async verifyToken(token: string, type: AuthTokenPayload["type"]): Promise<AuthTokenPayload> {
