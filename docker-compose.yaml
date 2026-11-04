@@ -1,17 +1,14 @@
 services:
-  game-server:
-    build:
-      context: .
-    ports:
+  backend:
+    build: .
+    env_file:
+      - .env
+    expose:
       - "3001"
     environment:
       TZ: Asia/Seoul
-      NODE_ENV: production
-      PORT: "3002"
-    init: true
+      TRUST_PROXY_HOPS: "1"
+      MONGODB_URI: "${MONGODB_URI}"
+      ACCESS_JWT_SECRET: "${ACCESS_JWT_SECRET}"
+      REFRESH_JWT_SECRET: "${REFRESH_JWT_SECRET}"
     restart: unless-stopped
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
