@@ -8,8 +8,8 @@ export class User {
   @Prop({ type: String, required: true, trim: true, lowercase: true })
   userId!: string;
 
-  @Prop({ type: String, required: true, select: false })
-  passwordHash!: string;
+  @Prop({ type: String, select: false })
+  googleSubject?: string;
 
   createdAt!: Date;
   updatedAt!: Date;
@@ -17,3 +17,5 @@ export class User {
 
 export const UserSchema = SchemaFactory.createForClass(User);
 UserSchema.index({ userId: 1 }, { unique: true });
+
+UserSchema.index({ googleSubject: 1 }, { unique: true, partialFilterExpression: { googleSubject: { $type: "string" } } });

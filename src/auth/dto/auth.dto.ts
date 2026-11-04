@@ -1,71 +1,34 @@
 import { ApiProperty } from "@nestjs/swagger";
-import { Transform } from "class-transformer";
-import { IsString, MaxLength, MinLength } from "class-validator";
+import { IsString, Matches, MaxLength, MinLength } from "class-validator";
 
-export class SignupDto {
-  @ApiProperty({ example: "helloworld", maxLength: 30 })
-  @Transform(({ value }: { value: unknown }) => (typeof value === "string" ? value.trim().toLowerCase() : value))
-  @MinLength(8)
-  @MaxLength(30)
-  id!: string;
-
-  @ApiProperty({
-    example: "password1!",
-    minLength: 8,
-    maxLength: 30,
-    writeOnly: true,
-    description: "8~30자. 공백과 특수문자를 사용할 수 있습니다.",
-  })
+export class GoogleCodeDto {
+  @ApiProperty({ writeOnly: true, description: "Google authorization code" })
   @IsString()
-  @MinLength(8)
-  @MaxLength(30)
-  password!: string;
-}
-
-export class LoginDto {
-  @ApiProperty({ example: "helloworld", maxLength: 30 })
-  @Transform(({ value }: { value: unknown }) => (typeof value === "string" ? value.trim().toLowerCase() : value))
-  @MinLength(8)
-  @MaxLength(30)
-  id!: string;
-
-  @ApiProperty({ example: "CorrectHorseBatteryStaple1!", writeOnly: true })
+  @MinLength(1)
+  @MaxLength(4096)
+  code!: string;
+  @ApiProperty({ writeOnly: true, description: "PKCE verifier" })
   @IsString()
-  @MinLength(8)
-  @MaxLength(30)
-  password!: string;
+  @Matches(/^[A-Za-z0-9_-]{43}$/)
+  verifier!: string;
 }
-
 export class UserResponseDto {
-  @ApiProperty({ example: "507f1f77bcf86cd799439011" })
-  id!: string;
-
-  @ApiProperty({ example: "helloworld" })
-  userId!: string;
-
-  @ApiProperty({ type: String, format: "date-time" })
-  createdAt!: Date;
+  @ApiProperty() id!: string;
+  @ApiProperty() userId!: string;
+  @ApiProperty({ type: String, format: "date-time" }) createdAt!: Date;
 }
-
 export class RefreshTokenDto {
-  @ApiProperty({ description: "로그인에서 받은 refresh 토큰.", writeOnly: true, maxLength: 4096 })
+  @ApiProperty({ writeOnly: true, maxLength: 4096 })
   @IsString()
   @MinLength(1)
   @MaxLength(4096)
   refreshToken!: string;
 }
-
-export class SignupResponseDto {
-  @ApiProperty({ type: UserResponseDto })
-  user!: UserResponseDto;
+export class SessionResponseDto {
+  @ApiProperty() refreshToken!: string;
+  @ApiProperty({ type: UserResponseDto }) user!: UserResponseDto;
 }
-
-export class SessionResponseDto extends SignupResponseDto {
-  @ApiProperty({ description: "access 토큰 발급시 필요한 토큰, 로그아웃 시 폐기됩니다." })
-  refreshToken!: string;
-}
-
 export class AccessTokenResponseDto {
-  @ApiProperty({ description: "요청 시 Bearer 인증에 사용할 15분 유효 JWT" })
-  accessToken!: string;
+  @ApiProperty() accessToken!: string;
+  @ApiProperty({ description: "유효 기간(초), 최대 900초" }) expiresIn!: number;
 }

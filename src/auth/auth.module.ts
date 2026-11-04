@@ -7,6 +7,7 @@ import { User, UserSchema } from "#src/users/user.schema.js";
 import { AccessTokenGuard } from "./auth.guard.js";
 import { AuthController } from "./auth.controller.js";
 import { AuthService } from "./auth.service.js";
+import { AccessToken, AccessTokenSchema } from "./access-token.schema.js";
 import { AuthSession, AuthSessionSchema } from "./auth-session.schema.js";
 import { ACCESS_TOKEN_TTL_SECONDS, JWT_AUDIENCE, JWT_ISSUER } from "#src/constants.js";
 
@@ -15,6 +16,7 @@ import { ACCESS_TOKEN_TTL_SECONDS, JWT_AUDIENCE, JWT_ISSUER } from "#src/constan
     MongooseModule.forFeature([
       { name: User.name, schema: UserSchema },
       { name: AuthSession.name, schema: AuthSessionSchema },
+      { name: AccessToken.name, schema: AccessTokenSchema },
     ]),
     JwtModule.registerAsync({
       inject: [ConfigService],

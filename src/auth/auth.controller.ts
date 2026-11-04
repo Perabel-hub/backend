@@ -1,88 +1,67 @@
-import { Body, Controller, Get, Header, HttpCode, HttpStatus, Post, Req, UseGuards } from "@nestjs/common";
-import {
-  ApiBadRequestResponse,
-  ApiBearerAuth,
-  ApiConflictResponse,
-  ApiCreatedResponse,
-  ApiOkResponse,
-  ApiNoContentResponse,
-  ApiOperation,
-  ApiTags,
-  ApiTooManyRequestsResponse,
-  ApiUnauthorizedResponse,
-} from "@nestjs/swagger";
-import { ThrottlerGuard } from "@nestjs/throttler";
+import { Body, Controller, Get, Header, Headers, HttpCode, HttpStatus, Post, Req, UnauthorizedException, UseGuards } from "@nestjs/common";
+import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from "@nestjs/swagger";
+import { Throttle, ThrottlerGuard } from "@nestjs/throttler";
 import { AccessTokenGuard, type AuthenticatedRequest } from "./auth.guard.js";
 import { AuthService } from "./auth.service.js";
-import { AccessTokenResponseDto, LoginDto, RefreshTokenDto, SessionResponseDto, SignupDto, SignupResponseDto, UserResponseDto } from "./dto/auth.dto.js";
+import { AccessTokenResponseDto, GoogleCodeDto, RefreshTokenDto, SessionResponseDto, UserResponseDto } from "./dto/auth.dto.js";
 
 @ApiTags("Auth")
 @Controller("auth")
+@UseGuards(ThrottlerGuard)
 export class AuthController {
   constructor(private readonly auth: AuthService) {}
-
-  @Post("signup")
-  @UseGuards(ThrottlerGuard)
   @Header("Cache-Control", "no-store")
-  @ApiOperation({ summary: "아이디와 비밀번호로 회원가입", description: "회원 정보만 반환합니다." })
-  @ApiCreatedResponse({ type: SignupResponseDto })
-  @ApiBadRequestResponse({ description: "아이디 또는 비밀번호 형식이 잘못되었습니다." })
-  @ApiConflictResponse({ description: "이미 사용 중인 아이디입니다." })
-  @ApiTooManyRequestsResponse({ description: "같은 IP에서 1분에 10회까지 요청할 수 있습니다." })
-  signup(@Body() dto: SignupDto): Promise<SignupResponseDto> {
-    return this.auth.signup(dto);
-  }
-
-  @Post("login")
+  @Post("google/start")
   @HttpCode(HttpStatus.OK)
-  @UseGuards(ThrottlerGuard)
-  @Header("Cache-Control", "no-store")
-  @ApiOperation({ summary: "로그인하고 refresh 토큰 발급", description: "받은 refreshToken으로 /auth/accessToken을 호출하세요." })
-  @ApiOkResponse({ type: SessionResponseDto })
-  @ApiBadRequestResponse({ description: "입력 형식이 잘못되었습니다." })
-  @ApiUnauthorizedResponse({ description: "아이디 또는 비밀번호가 올바르지 않습니다." })
-  @ApiTooManyRequestsResponse({ description: "같은 IP에서 1분에 10회까지 요청할 수 있습니다." })
-  login(@Body() dto: LoginDto): Promise<SessionResponseDto> {
-    return this.auth.login(dto);
+  @ApiOperation({ summary: "Google 로그인 URL과 PKCE 흐름 생성" })
+  start() {
+    return this.auth.start();
   }
-
+  @Header("Cache-Control", "no-store")
+  @Post("google")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "Google 코드 검증 후 MongoDB 로그인 세션 생성" })
+  @ApiOkResponse({ type: SessionResponseDto })
+  google(@Body() dto: GoogleCodeDto) {
+    return this.auth.google(dto.code, dto.verifier);
+  }
+  @Header("Cache-Control", "no-store")
   @Post("accessToken")
   @HttpCode(HttpStatus.OK)
-  @UseGuards(ThrottlerGuard)
-  @Header("Cache-Control", "no-store")
-  @ApiOperation({
-    summary: "refreshToken으로 accessToken 발급",
-    description: "로그인에서 받은 refreshToken을 검증하고 accessToken만 반환합니다.",
-  })
+  @Throttle({ default: { limit: 120, ttl: 60000 } })
   @ApiOkResponse({ type: AccessTokenResponseDto })
-  @ApiBadRequestResponse({ description: "refreshToken 입력 형식이 잘못되었습니다." })
-  @ApiUnauthorizedResponse({ description: "refreshToken이 유효하지 않거나 로그인 세션이 만료·폐기되었습니다." })
-  @ApiTooManyRequestsResponse({ description: "같은 IP에서 1분에 10회까지 요청할 수 있습니다." })
-  issueAccessToken(@Body() dto: RefreshTokenDto): Promise<AccessTokenResponseDto> {
+  issueAccessToken(@Body() dto: RefreshTokenDto) {
     return this.auth.issueAccessToken(dto.refreshToken);
   }
-
+  @Header("Cache-Control", "no-store")
+  @Post("session")
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 120, ttl: 60000 } })
+  session(@Body() dto: RefreshTokenDto) {
+    return this.auth.session(dto.refreshToken);
+  }
+  @Header("Cache-Control", "no-store")
   @Post("logout")
   @HttpCode(HttpStatus.NO_CONTENT)
-  @UseGuards(ThrottlerGuard)
-  @Header("Cache-Control", "no-store")
-  @ApiOperation({ summary: "해당 로그인 세션의 accessToken과 refreshToken을 즉시 폐기" })
-  @ApiNoContentResponse({ description: "로그아웃되었습니다. 이미 폐기한 세션에도 성공을 반환합니다." })
-  @ApiBadRequestResponse({ description: "refreshToken 입력 형식이 잘못되었습니다." })
-  @ApiUnauthorizedResponse({ description: "갱신 토큰의 서명·형식·만료가 유효하지 않습니다." })
-  @ApiTooManyRequestsResponse({ description: "같은 IP에서 1분에 10회까지 요청할 수 있습니다." })
-  logout(@Body() dto: RefreshTokenDto): Promise<void> {
+  logout(@Body() dto: RefreshTokenDto) {
     return this.auth.logout(dto.refreshToken);
   }
-
+  @Header("Cache-Control", "no-store")
+  @Get("introspect")
+  @ApiBearerAuth()
+  @Throttle({ default: { limit: 6000, ttl: 60000 } })
+  @ApiOperation({ summary: "게임 서버용 access 토큰·MongoDB 세션 유효성 확인" })
+  introspect(@Headers("authorization") authorization?: string) {
+    const match = /^Bearer ([^\s]+)$/i.exec(authorization || "");
+    if (!match) throw new UnauthorizedException();
+    return this.auth.introspect(match[1]);
+  }
+  @Header("Cache-Control", "no-store")
   @Get("me")
   @UseGuards(AccessTokenGuard)
-  @Header("Cache-Control", "no-store")
   @ApiBearerAuth()
-  @ApiOperation({ summary: "현재 로그인한 회원 정보 조회" })
   @ApiOkResponse({ type: UserResponseDto })
-  @ApiUnauthorizedResponse({ description: "로그인 토큰이 없거나 유효하지 않습니다." })
-  me(@Req() request: AuthenticatedRequest): Promise<UserResponseDto> {
+  me(@Req() request: AuthenticatedRequest) {
     return this.auth.me(request.userId);
   }
 }

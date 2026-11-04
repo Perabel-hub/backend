@@ -1,210 +1,79 @@
-# NestJS + MongoDB 회원가입·로그인
+# Perabel backend: Google 로그인과 MongoDB 토큰 관리
 
-MongoDB에 회원을 저장하고 JWT로 인증하는 백엔드입니다. Scalar에서 API를 호출할 수 있습니다.
+`backend`는 Google 로그인, 회원 식별, 토큰 발급·갱신·폐기를 담당합니다. `game-server`는 방과 게임 진행을 담당하고 backend에 access 토큰 유효성을 확인합니다. Google 비밀키, JWT 서명키, MongoDB 접근 권한은 backend에만 둡니다.
 
-## 로컬 실행
+## 실행과 설정
 
-Node.js 22 이상과 MongoDB가 필요합니다. Docker로 MongoDB를 실행하려면 Docker Desktop을 먼저 켜세요.
-
-```bash
-npm install
-```
-
-프로젝트 루트의 `.env`에 다음 값을 설정하세요. 이미 있는 `.env`는 덮어쓰지 말고 필요한 항목을 추가하세요.
+Node.js 22 이상, MongoDB가 필요합니다. `.env.example`을 참고해 기존 `.env`에 누락된 항목을 추가하세요. 실제 자격 증명이나 기존 환경 파일을 덮어쓰지 마세요.
 
 ```dotenv
-PORT=3000
-VERSION=1.0.0
+PORT=3001
 MONGODB_URI=mongodb://127.0.0.1:27017/perabel
-ACCESS_JWT_SECRET=
-REFRESH_JWT_SECRET=
+ACCESS_JWT_SECRET=<32바이트 이상의 무작위 키>
+REFRESH_JWT_SECRET=<서로 다른 32바이트 이상의 무작위 키>
+GOOGLE_CLIENT_ID=<Google 웹 클라이언트 ID>
+GOOGLE_CLIENT_SECRET=<Google 웹 클라이언트 secret>
+GOOGLE_REDIRECT_URI=http://localhost:3000/api/auth/callback
 ```
 
-아래 명령을 두 번 실행해 서로 다른 비밀키를 생성한 뒤 `ACCESS_JWT_SECRET`, `REFRESH_JWT_SECRET`에 각각 입력하세요. 각 키는 32바이트 이상이어야 하며, 기존 `JWT_SECRET`은 더 이상 사용하지 않습니다.
+[Google OAuth 설정](https://developers.google.com/identity/protocols/oauth2/web-server)에서 웹 애플리케이션 클라이언트를 만들고 승인된 리디렉션 URI를 `GOOGLE_REDIRECT_URI`와 정확히 맞춥니다. 운영 callback은 `https://<프론트엔드 호스트>/api/auth/callback`입니다. 이 주소는 로그인 화면과 HttpOnly 쿠키를 제공하는 Next.js 서버가 처리하고, Google 코드 교환은 backend에서 처리합니다.
 
 ```bash
-node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
-```
-
-MongoDB Atlas를 쓰면 `MONGODB_URI`를 Atlas에서 제공하는 연결 문자열로 바꾸세요. Atlas의 DB 사용자와 애플리케이션에서 가입하는 회원은 별개입니다. 연결 문자열과 JWT 비밀키는 Git에 올리지 않습니다.
-
-로컬 MongoDB가 필요하면 `docker compose up -d mongodb`로 실행합니다. `127.0.0.1:27017`에서 접근하며 데이터는 Docker 볼륨에 보관됩니다. 이 MongoDB 컨테이너는 인증 없이 로컬에서 개발하기 위한 용도입니다. Atlas를 쓰면 실행할 필요가 없습니다.
-
-```bash
+npm ci
 npm run start:dev
-```
-
-기본 `.env` 설정에서는 <http://localhost:3000/docs>에서 Scalar가 열립니다. 로컬 npm 실행에서는 서버가 기본적으로 `127.0.0.1`에 바인딩하며, `HOST`로 변경할 수 있습니다. `PORT`를 생략하면 `3000`, `VERSION`을 생략하면 `1.0.0`입니다. 환경변수를 바꾸면 서버를 재시작하세요. 터미널에서 지정한 환경변수는 `.env`보다 우선합니다.
-
-MongoDB 연결 및 아이디 고유 인덱스·세션 TTL 인덱스 생성이 끝나야 서버가 요청을 받습니다. MongoDB에 연결할 수 없거나 필수 설정이 없으면 시작에 실패합니다.
-
-## 개발용 Docker로 실행 — MongoDB Atlas 사용
-
-Docker Desktop을 켜고 프로젝트 폴더에서 실행하세요. 이 방법은 로컬 Node.js 설치가 필요하지 않습니다.
-
-`.env`에는 `MONGODB_URI`를 Atlas 연결 문자열로 설정하고 `ACCESS_JWT_SECRET`, `REFRESH_JWT_SECRET`을 입력해 두세요. Atlas의 Network Access에는 실행하는 컴퓨터의 공인 IP가 허용되어 있어야 합니다.
-
-```bash
-docker compose -f docker-compose.dev.yaml up -d --build backend
-docker compose -f docker-compose.dev.yaml ps
-docker compose -f docker-compose.dev.yaml logs -f backend
-```
-
-`-f`로 개발용 파일을 명시합니다. 기본 `docker-compose.yaml`은 Nginx와 인증서 설정을 사용하는 배포용 구성입니다. `--build`는 현재 소스로 이미지를 빌드하고, `-d`는 백그라운드에서 실행합니다. 로그를 보는 중 `Control + C`를 눌러도 서버는 계속 실행됩니다.
-
-`.env`의 `PORT=3001`이면 <http://localhost:3001/docs>에서 Scalar, <http://localhost:3001/openapi.json>에서 OpenAPI 명세를 확인할 수 있습니다. `PORT`를 생략하면 외부 포트는 `3000`입니다. `/`와 `/ping` 경로는 구현되어 있지 않습니다.
-
-컨테이너 내부는 `HOST=0.0.0.0`, `PORT=3000`으로 고정하고, `ports`로 컴퓨터의 `127.0.0.1:${PORT:-3000}`에 연결합니다. `expose`만으로는 컴퓨터의 브라우저에서 접속할 수 없습니다. 다른 프로그램이 같은 포트를 사용 중이면 외부 포트를 바꾸세요.
-
-```bash
-PORT=3002 docker compose -f docker-compose.dev.yaml up -d --build backend
-```
-
-이 경우 접속 주소는 <http://localhost:3002/docs>입니다.
-
-이 구성은 빌드한 서버를 실행하므로 코드 변경이 자동 반영되지 않습니다. 코드 변경 후에는 다시 빌드하고, `.env` 변경도 `up`으로 적용하세요. 단순 `restart`는 변경된 환경변수를 반영하지 않습니다.
-
-```bash
-docker compose -f docker-compose.dev.yaml up -d --build backend
-```
-
-서버 중지:
-
-```bash
-docker compose -f docker-compose.dev.yaml stop backend
-```
-
-Dockerfile은 빌드 후 실행에 필요한 의존성과 결과물만 최종 이미지에 넣고 일반 사용자로 실행합니다. `.dockerignore`가 `.env`, Git 정보, 로컬 `node_modules` 등을 빌드 대상에서 제외하며 Compose가 실행 시 환경변수를 전달합니다. 상태 확인은 `/openapi.json`의 HTTP 응답을 사용합니다.
-
-## API 요청 로그
-
-요청이 들어오면 NestJS의 `HTTP` 로그에 HTTP 메서드, API 경로, 요청 IP가 한 줄로 기록됩니다. 인증 실패나 없는 경로의 요청도 기록하며, 요청 본문·인증 헤더·쿼리 값은 기록하지 않습니다.
-
-```text
-[HTTP] {"method":"POST","path":"/auth/login","ip":"203.0.113.10"}
-```
-
-로컬 실행에서는 실행 터미널에서, Docker에서는 아래 명령으로 확인합니다.
-
-```bash
 # 운영
-docker compose logs -f backend
-# 개발
-docker compose -f docker-compose.dev.yaml logs -f backend
+npm run build
+npm run start:prod
+# Docker: .env의 설정을 env_file로 전달
+docker compose up --build -d
 ```
 
-`TRUST_PROXY_HOPS`는 신뢰할 앞단 프록시 수이며 기본값은 `0`입니다. 운영 Compose는 Nginx 한 대를 거치므로 `1`, 개발 Compose는 직접 접속하므로 `0`으로 지정합니다. 운영에서는 Nginx가 `X-Forwarded-For`에 덧붙인 클라이언트 IP를 사용합니다. 이 설정은 백엔드에 직접 외부 접속할 수 없고 모든 외부 요청이 Nginx를 거치는 현재 구성을 전제로 합니다. 프록시 구성이 바뀌면 이 값도 함께 확인하세요.
+기본 포트는 코드에서 3000이므로 프론트엔드와 함께 실행할 때 `.env`에 `PORT=3001`을 설정하세요. Docker Compose는 3001을 사용합니다. `.env`는 이미지에 포함하지 않습니다. 기존 Toss 연동의 환경 설정도 기존대로 필요합니다.
+
+## 서버 연결
+
+| 서버 | 로컬 설정 | 운영 예시 |
+| --- | --- | --- |
+| frontend `AUTH_API_URL` | `http://localhost:3001` | `https://api.perabel.xyz` |
+| frontend `NEXT_PUBLIC_PERABEL_SERVER_URL` | `http://localhost:3002` | `https://game.perabel.xyz` |
+| game-server `AUTH_API_URL` | `http://localhost:3001` | `https://api.perabel.xyz` |
+
+Docker에서 다른 컨테이너를 호출할 때는 Docker 서비스 DNS나 접근 가능한 backend 주소를 사용합니다. `localhost`는 각 컨테이너 자신입니다. 프론트엔드·backend·game-server를 함께 업데이트해야 합니다.
 
 ## API
 
-| 메서드 | 경로 | 기능 | 인증 |
-| --- | --- | --- | --- |
-| POST | `/auth/signup` | 회원가입, 회원 정보만 반환 | 없음 |
-| POST | `/auth/login` | 새 로그인 세션 및 refreshToken 발급 | 없음 |
-| POST | `/auth/accessToken` | accessToken 최초 발급·재발급 | 본문의 refreshToken |
-| POST | `/auth/logout` | 해당 로그인 세션 폐기 | 본문의 refreshToken |
-| GET | `/auth/me` | 현재 회원 정보 | Bearer accessToken |
+| 메서드 | 경로 | 용도 |
+| --- | --- | --- |
+| POST | `/auth/google/start` | Google URL, state, PKCE verifier 생성 |
+| POST | `/auth/google` | `{ code, verifier }` 검증 후 `{ refreshToken, user }` 반환 |
+| POST | `/auth/accessToken` | `{ refreshToken }`으로 `{ accessToken, expiresIn }` 발급 |
+| POST | `/auth/session` | refresh 검증 후 `{ authenticated, userId }` 반환; 토큰을 새로 발급하지 않음 |
+| POST | `/auth/logout` | 해당 로그인 세션과 access 토큰 폐기, 성공 시 204 |
+| GET | `/auth/me` | Bearer access 토큰으로 사용자 프로필 조회 |
+| GET | `/auth/introspect` | Bearer 토큰으로 게임 서버용 `{ authenticated, userId, sessionId, expiresAt }` 반환 |
 
-accessToken 발급 API는 `POST /auth/accessToken` 하나입니다. 기존 `/auth/token`과 `/auth/refresh`는 제거되어 `404`를 반환합니다.
+기존 `/auth/login`, `/auth/signup` 비밀번호 API는 제거했습니다. 기존 비밀번호 회원 데이터는 자동 삭제하거나 Google 이메일과 연결하지 않습니다. Google의 검증된 `sub`에 고유 인덱스를 적용하며 같은 이메일이라도 다른 Google subject는 다른 회원으로 취급합니다. 기존 비밀번호 계정의 세션은 사용할 수 없습니다.
 
-### 회원가입과 로그인
+`/docs`에서 Scalar, `/openapi.json`에서 OpenAPI 명세를 확인할 수 있습니다. 인증 API 응답에는 `Cache-Control: no-store`를 적용하고 Google 로그인과 토큰 요청에 속도 제한을 적용합니다. backend에서 보는 호출 IP는 프론트엔드/게임 서버의 주소일 수 있으므로 대규모 배포에서는 프록시의 사용자별 요청 제한도 함께 구성해야 합니다.
 
-회원가입·로그인 요청:
+## MongoDB 저장과 보안
 
-```json
-{
-  "id": "helloworld",
-  "password": "CorrectHorseBatteryStaple1!"
-}
-```
+- `users`: Google subject의 고유 인덱스로 회원 중복 방지. 사용자 입력이나 이메일로 기존 계정에 연결하지 않습니다.
+- `authsessions`: 세션 ID, 회원 ID, SHA-256 refresh 토큰 해시, 절대 만료 시각. 7일 만료이며 갱신해도 연장하지 않습니다.
+- `accesstokens`: JWT ID, 회원 ID, 세션 ID, SHA-256 access 토큰 해시, 만료 시각. access 토큰은 최대 15분, 세션 종료 시각을 넘지 않습니다.
+- 두 토큰 컬렉션에 TTL 인덱스를 적용합니다. [MongoDB TTL 삭제는 비동기](https://www.mongodb.com/docs/manual/core/index-ttl/)이므로 인증 시 만료 시각도 직접 검사합니다.
+- JWT 서명·알고리즘·발급자·대상·유형·필수 claims와 MongoDB 등록 해시·세션·회원 존재를 모두 확인합니다. DB에서 개별 access 레코드를 삭제하면 해당 토큰이, 세션을 삭제하면 그 세션의 모든 토큰이 거부됩니다.
+- 로그아웃은 세션 삭제를 먼저 수행하여 동시에 access를 발급하더라도 세션이 되살아나지 않습니다. 일시적으로 남은 만료 레코드는 TTL이 정리합니다.
+- JWT 원문, Google 토큰과 비밀키는 MongoDB에 저장하지 않습니다. 요청 로그에는 메서드·쿼리를 제외한 경로·IP만 기록합니다.
 
-회원가입은 `201`과 `{ "user": { "id": "...", "userId": "helloworld", "createdAt": "..." } }`를 반환합니다. 토큰이나 로그인 세션을 생성하지 않으므로 가입 후 로그인하세요.
+frontend는 refresh를 HttpOnly/SameSite=Lax 쿠키(운영 Secure)에 보관하며 access는 메모리에서만 사용합니다. Google 흐름의 state와 PKCE verifier는 10분 유효한 HttpOnly 쿠키로 묶습니다. callback은 state를 비교하고 앱 내부 방/로비 경로만 복귀 대상으로 허용합니다.
 
-로그인은 `200`으로 다음 응답을 반환합니다. **refreshToken은 로그인에서만 생성하고 accessToken은 별도 API에서 발급합니다.**
+게임 서버는 서명키나 DB 없이 `/auth/introspect`를 호출합니다. 빈번한 그림 패킷 때문에 동일 토큰 검증 결과를 최대 1초만 재사용합니다. 유휴 연결도 5초마다 확인하며, backend에서 폐기한 세션은 다음 확인 시 연결이 종료됩니다. backend 장애 시 요청은 허용하지 않으며 확인 요청은 3초 후 시간 초과됩니다. 게임 서버에서 로그인이나 갱신·폐기를 수행하지 않습니다.
 
-```json
-{
-  "refreshToken": "로그인 시 발급된 7일 유효 JWT",
-  "user": {
-    "id": "507f1f77bcf86cd799439011",
-    "userId": "helloworld",
-    "createdAt": "2026-10-24T00:00:00.000Z"
-  }
-}
-```
-
-입력 `id`는 8~30자이며 앞뒤 공백을 제거하고 소문자로 저장합니다. 응답의 `user.id`는 MongoDB 회원 ID이고 `user.userId`가 로그인 아이디입니다. 가입 비밀번호는 8~128자이며 공백을 포함해 입력 그대로 해시합니다. 아이디 중복 가입은 `409`, 입력 오류는 `400`, 로그인 실패나 유효하지 않은 토큰은 `401`입니다. 가입·로그인·accessToken 발급·로그아웃은 각각 같은 IP에서 1분에 10회로 제한하며 초과하면 `429`를 반환합니다.
-
-### accessToken 발급·재발급
-
-`POST /auth/accessToken`에 로그인에서 받은 refreshToken을 보냅니다. Authorization 헤더는 필요하지 않습니다.
-
-```json
-{
-  "refreshToken": "로그인에서 받은 refreshToken"
-}
-```
-
-성공하면 `200`으로 **accessToken만** 반환합니다.
-
-```json
-{
-  "accessToken": "15분 동안 유효한 JWT"
-}
-```
-
-이 accessToken을 보호 API의 `Authorization: Bearer <accessToken>`에 사용하세요. 15분 후 만료되면 **로그인에서 받은 동일한 refreshToken**으로 `/auth/accessToken`을 다시 호출하고 accessToken만 새 값으로 저장합니다.
-
-refreshToken은 반복·동시 요청에도 교체되지 않으며, 로그인 시 정해진 7일 만료 시각도 연장하지 않습니다. 유효기간 내에는 로그아웃할 때까지 같은 값을 사용합니다. refreshToken 또는 세션이 만료되면 다시 로그인해야 합니다. 기존 accessToken도 자신의 만료 시각까지 사용할 수 있지만, 로그아웃·세션 만료·회원 삭제 후에는 거부합니다.
-
-### 로그아웃
-
-`POST /auth/logout`에도 로그인에서 받은 동일한 refreshToken을 JSON 본문으로 보냅니다. 성공 시 `204`와 빈 본문을 반환하고 해당 로그인 세션을 삭제합니다. 이후 이 refreshToken으로 accessToken을 발급할 수 없으며, 해당 세션에서 이미 발급한 모든 accessToken도 즉시 거부합니다.
-
-서명과 만료가 유효한 refreshToken이라면 이미 로그아웃한 세션에도 `204`를 반환합니다. 만료·위조·잘못된 유형의 토큰은 `401`입니다. 다른 기기나 별도 로그인으로 만든 세션에는 영향을 주지 않습니다.
-
-### Scalar에서 확인
-
-1. `/docs`에서 `POST /auth/signup`으로 가입합니다. 기존 계정이라면 생략합니다.
-2. `POST /auth/login`에 아이디와 비밀번호를 입력하고 refreshToken을 저장합니다.
-3. 해당 refreshToken을 `POST /auth/accessToken` 본문에 넣고 accessToken을 받습니다.
-4. accessToken을 `GET /auth/me`의 Bearer 인증에 입력합니다.
-5. 같은 refreshToken으로 `/auth/accessToken`을 다시 호출하면 새 accessToken만 반환됩니다.
-6. `POST /auth/logout`에 동일한 refreshToken을 보내 `204`를 확인합니다.
-7. 이후 accessToken 재발급과 해당 세션의 accessToken을 사용한 `/auth/me`는 모두 `401`을 반환합니다.
-
-OpenAPI 명세는 `/openapi.json`에 있습니다. Scalar UI를 처음 불러올 때는 CDN에 접근할 수 있어야 합니다.
-
-## 인증 구현
-
-비밀번호는 Argon2id로 해시하고 API 응답에 포함하지 않습니다. 아이디 중복은 MongoDB 고유 인덱스로 막습니다. JWT는 서로 다른 키로 서명하며 HS256 알고리즘·발급자·대상·만료·토큰 유형·회원 ID·세션 ID·토큰 ID를 검증합니다. refreshToken을 Bearer 인증에 사용하거나 accessToken으로 새 accessToken을 발급할 수 없습니다.
-
-로그인마다 MongoDB `authsessions` 컬렉션에 별도 세션을 생성합니다. refreshToken 원문은 저장하지 않고 SHA-256 해시만 저장합니다. accessToken 발급은 refreshToken의 서명·만료, 저장된 해시, 세션 만료, 회원 존재 여부를 검증하고 DB 세션을 변경하지 않습니다. refreshToken 회전과 재사용에 따른 세션 폐기는 수행하지 않습니다.
-
-로그아웃은 제출한 refreshToken의 해시와 일치하는 세션을 삭제합니다. TTL 인덱스는 만료 세션을 정리하며, 삭제가 지연돼도 요청 시 만료를 검사합니다. 보호 API도 세션과 회원 존재 여부를 확인하므로 로그아웃과 회원 삭제가 반영됩니다. 로그아웃과 accessToken 발급이 동시에 진행되더라도 폐기된 세션의 accessToken은 사용할 수 없습니다.
-
-기존 클라이언트는 회원가입 후 로그인하고, `/auth/accessToken`으로 발급 경로를 변경해야 합니다. accessToken 발급 응답으로 저장된 refreshToken을 덮어쓰지 마세요. 기존 유효 세션의 DB 해시와 일치하는 refreshToken은 만료 전까지 그대로 사용할 수 있습니다.
-
-요청 제한은 서버 메모리에 저장됩니다. 여러 서버로 배포할 때는 공유 저장소와 신뢰할 프록시 범위를 설정해야 합니다. 운영에서는 HTTPS와 인증이 설정된 MongoDB를 사용하세요. 비밀번호 재설정과 전체 기기 로그아웃 API는 이 구현에 포함하지 않습니다.
-
-## 빌드와 테스트
-
-다른 폴더의 소스는 `src` 기준 별칭인 `#src/`로 가져올 수 있습니다. 예를 들어 `src/constants.ts`는 다음처럼 참조합니다.
-
-```ts
-import { REFRESH_TOKEN_TTL_SECONDS, JWT_ISSUER, JWT_AUDIENCE } from "#src/constants.js";
-```
-
-`tsconfig.json`의 `paths`는 TypeScript가 `src`의 원본 파일을 찾도록 하고, `package.json`의 `imports`는 Node.js가 `dist`의 빌드 결과를 찾도록 합니다. import에는 `.js` 확장자를 사용합니다. 같은 폴더의 파일은 기존 `./` 상대경로도 사용할 수 있습니다.
+## 검증
 
 ```bash
-npm run build
-npm run start:prod
 npm test
 ```
 
-`npm test`는 빌드 후 별도의 임시 MongoDB를 실행하여 HTTP 통합 테스트를 수행합니다. 개발 DB와 `.env`는 변경하지 않습니다. 최초 실행 때 MongoDB 8.0.17 바이너리를 `.tmp/mongodb-binaries`에 다운로드하므로 인터넷이 필요합니다. 테스트가 끝나면 임시 서버와 데이터를 정리합니다.
-
-회원가입 시 토큰 미발급, 로그인 시 refreshToken 전용 응답, accessToken만 발급하는 단일 경로, 동일 refreshToken의 반복·동시 사용, refresh 해시·만료 시각 유지, 비밀번호와 refreshToken의 해시 저장, 입력 검증, JWT 위조·만료·클레임 오류, 로그아웃 후 모든 accessToken 차단, 발급과 로그아웃의 경합, 세션별 로그아웃, 만료 세션·삭제된 회원, 요청 제한을 검증합니다. 인증 테스트에서는 토스 API 초기화를 대체하여 실제 외부 토큰을 발급하지 않습니다.
-
-참고: [NestJS MongoDB](https://docs.nestjs.com/techniques/mongodb), [NestJS 인증](https://docs.nestjs.com/security/authentication), [OWASP 비밀번호 저장](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)
+테스트는 실제 임시 MongoDB에서 Google 응답만 가짜로 대체해 로그인, 회원 중복 방지, 두 토큰의 해시·TTL, 등록되지 않은 토큰 거부, 만료·위조·유형 혼용, 동시 갱신·로그아웃을 확인합니다. 첫 실행은 테스트용 MongoDB 바이너리를 다운로드할 수 있습니다. 실제 Google 계정 로그인은 유효한 OAuth 자격 증명 등록 후 별도로 확인해야 합니다.

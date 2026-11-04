@@ -1,119 +1,173 @@
-import { ConflictException, Injectable, UnauthorizedException, type OnModuleInit } from "@nestjs/common";
+import { Injectable, UnauthorizedException, ServiceUnavailableException, type OnModuleInit } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { JwtService } from "@nestjs/jwt";
 import { InjectModel } from "@nestjs/mongoose";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { Model } from "mongoose";
-import * as argon2 from "argon2";
 import { User, type UserDocument } from "#src/users/user.schema.js";
-import { REFRESH_TOKEN_TTL_SECONDS, JWT_ISSUER, JWT_AUDIENCE } from "#src/constants.js";
+import { ACCESS_TOKEN_TTL_SECONDS, REFRESH_TOKEN_TTL_SECONDS, JWT_ISSUER, JWT_AUDIENCE } from "#src/constants.js";
 import { AuthSession } from "./auth-session.schema.js";
+import { AccessToken } from "./access-token.schema.js";
 import { isAuthTokenPayload, type AuthTokenPayload } from "./auth-token.js";
-import type { AccessTokenResponseDto, LoginDto, SessionResponseDto, SignupDto, SignupResponseDto, UserResponseDto } from "./dto/auth.dto.js";
-
-const HASH_OPTIONS = {
-  type: argon2.argon2id,
-  memoryCost: 19456,
-  timeCost: 2,
-  parallelism: 1,
-} as const;
+import type { AccessTokenResponseDto, SessionResponseDto, UserResponseDto } from "./dto/auth.dto.js";
 
 @Injectable()
 export class AuthService implements OnModuleInit {
-  private dummyPasswordHash!: string;
-
   constructor(
     @InjectModel(User.name) private readonly users: Model<User>,
     @InjectModel(AuthSession.name) private readonly sessions: Model<AuthSession>,
+    @InjectModel(AccessToken.name) private readonly accessTokens: Model<AccessToken>,
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
   ) {}
-
-  async onModuleInit(): Promise<void> {
-    await Promise.all([this.users.init(), this.sessions.init()]);
-    this.dummyPasswordHash = await argon2.hash(randomBytes(32), HASH_OPTIONS);
+  async onModuleInit() {
+    await Promise.all([this.users.init(), this.sessions.init(), this.accessTokens.init()]);
+  }
+  private googleConfig() {
+    const clientId = this.config.get<string>("GOOGLE_CLIENT_ID");
+    const clientSecret = this.config.get<string>("GOOGLE_CLIENT_SECRET");
+    const redirectUri = this.config.get<string>("GOOGLE_REDIRECT_URI");
+    if (!clientId || !clientSecret || !redirectUri) throw new ServiceUnavailableException("Google login is not configured");
+    const uri = new URL(redirectUri);
+    if (uri.protocol !== "https:" && !(uri.protocol === "http:" && uri.hostname === "localhost"))
+      throw new ServiceUnavailableException("Google redirect URI must use HTTPS");
+    return { clientId, clientSecret, redirectUri };
   }
 
-  async signup(dto: SignupDto): Promise<SignupResponseDto> {
-    const passwordHash = await argon2.hash(dto.password, HASH_OPTIONS);
-    let user: UserDocument;
+  start() {
+    const { clientId, redirectUri } = this.googleConfig();
+    const state = randomBytes(32).toString("base64url"),
+      verifier = randomBytes(32).toString("base64url");
+    const url = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+    url.search = new URLSearchParams({
+      client_id: clientId,
+      redirect_uri: redirectUri,
+      response_type: "code",
+      scope: "openid email profile",
+      state,
+      code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+      code_challenge_method: "S256",
+      prompt: "select_account",
+    }).toString();
+    return { url: url.toString(), state, verifier };
+  }
 
+  async google(code: string, verifier: string) {
+    if (typeof code !== "string" || !code || code.length > 4096 || typeof verifier !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(verifier))
+      throw new UnauthorizedException("Invalid Google authorization");
+    const { clientId, clientSecret, redirectUri } = this.googleConfig();
+    let subject: string;
     try {
-      user = await this.users.create({ userId: dto.id, passwordHash });
-    } catch (error: unknown) {
-      if (typeof error === "object" && error !== null && "code" in error && error.code === 11000) {
-        throw new ConflictException("이미 사용 중인 아이디입니다.");
-      }
-      throw error;
+      const response = await fetch("https://oauth2.googleapis.com/token", {
+        method: "POST",
+        body: new URLSearchParams({
+          code,
+          code_verifier: verifier,
+          client_id: clientId,
+          client_secret: clientSecret,
+          redirect_uri: redirectUri,
+          grant_type: "authorization_code",
+        }),
+        signal: AbortSignal.timeout(6000),
+      });
+      const tokens = (await response.json()) as { access_token?: string };
+      if (!response.ok || !tokens.access_token) throw new Error("Invalid code");
+      // Google validates the access token; identity comes only from its TLS-protected UserInfo endpoint.
+      const info = await fetch("https://openidconnect.googleapis.com/v1/userinfo", {
+        headers: { Authorization: `Bearer ${tokens.access_token}` },
+        signal: AbortSignal.timeout(6000),
+      });
+      const user = (await info.json()) as {
+        sub?: unknown;
+        email_verified?: unknown;
+      };
+      if (!info.ok || typeof user.sub !== "string" || !user.sub || user.email_verified !== true) throw new Error("Invalid identity");
+      subject = user.sub;
+    } catch {
+      throw new UnauthorizedException("Google login failed. Please try again.");
     }
 
-    return { user: { id: user._id.toString(), userId: user.userId, createdAt: user.createdAt } };
+    // Never link accounts by client input or email; Google subject is the unique identity.
+    const account = await this.users
+      .findOneAndUpdate(
+        { googleSubject: subject },
+        { $setOnInsert: { googleSubject: subject, userId: `google_${randomUUID()}` } },
+        { upsert: true, returnDocument: "after", runValidators: true },
+      )
+      .exec();
+    return this.createSessionResponse(account);
   }
 
-  async login(dto: LoginDto): Promise<SessionResponseDto> {
-    const user = await this.users.findOne({ userId: dto.id }).select("+passwordHash").exec();
-    const valid = await argon2.verify(user?.passwordHash ?? this.dummyPasswordHash, dto.password);
-    if (!user || !valid) {
-      throw new UnauthorizedException("아이디 또는 비밀번호가 올바르지 않습니다.");
-    }
-
-    return this.createSessionResponse(user);
-  }
-
-  async me(userId: string): Promise<UserResponseDto> {
-    const user = await this.users.findById(userId).exec();
-    if (!user) {
-      throw new UnauthorizedException("유효하지 않은 로그인입니다.");
-    }
+  private profile(user: UserDocument): UserResponseDto {
     return { id: user._id.toString(), userId: user.userId, createdAt: user.createdAt };
   }
-
-  async issueAccessToken(refreshToken: string): Promise<AccessTokenResponseDto> {
+  async me(userId: string): Promise<UserResponseDto> {
+    const user = await this.users.findOne({ _id: userId, googleSubject: { $type: "string" } }).exec();
+    if (!user) throw new UnauthorizedException("유효하지 않은 로그인입니다.");
+    return this.profile(user);
+  }
+  private async refreshSession(refreshToken: string) {
     const payload = await this.verifyToken(refreshToken, "refresh");
     const [session, user] = await Promise.all([
-      this.sessions.exists({
-        _id: payload.sid,
-        userId: payload.sub,
-        refreshTokenHash: this.hashToken(refreshToken),
-        expiresAt: { $gt: new Date() },
-      }),
-      this.users.exists({ _id: payload.sub }),
+      this.sessions
+        .findOne({ _id: payload.sid, userId: payload.sub, refreshTokenHash: this.hashToken(refreshToken), expiresAt: { $gt: new Date() } })
+        .exec(),
+      this.users.findOne({ _id: payload.sub, googleSubject: { $type: "string" } }).exec(),
     ]);
-    if (!session || !user) {
-      throw new UnauthorizedException("유효하지 않거나 만료된 로그인입니다.");
-    }
-
-    const accessToken = await this.jwt.signAsync({
-      sub: payload.sub,
-      sid: payload.sid,
-      jti: randomUUID(),
-      type: "access",
-    });
-    return { accessToken };
+    if (!session || !user) throw new UnauthorizedException("유효하지 않거나 만료된 로그인입니다.");
+    return { payload, session, user };
   }
-
+  async session(refreshToken: string) {
+    const { user } = await this.refreshSession(refreshToken);
+    return { authenticated: true, userId: user._id.toString() };
+  }
+  async issueAccessToken(refreshToken: string): Promise<AccessTokenResponseDto> {
+    const { payload, session } = await this.refreshSession(refreshToken);
+    const expiresIn = Math.min(ACCESS_TOKEN_TTL_SECONDS, Math.floor((session.expiresAt.getTime() - Date.now()) / 1000));
+    if (expiresIn <= 0) throw new UnauthorizedException();
+    const jti = randomUUID();
+    const accessToken = await this.jwt.signAsync({ sub: payload.sub, sid: payload.sid, jti, type: "access" }, { expiresIn });
+    const claims = this.jwt.decode<AuthTokenPayload>(accessToken);
+    await this.accessTokens.create({
+      _id: jti,
+      userId: payload.sub,
+      sessionId: payload.sid,
+      tokenHash: this.hashToken(accessToken),
+      expiresAt: new Date(claims.exp * 1000),
+    });
+    return { accessToken, expiresIn };
+  }
   async logout(refreshToken: string): Promise<void> {
     const payload = await this.verifyToken(refreshToken, "refresh");
-    await this.sessions
-      .deleteOne({
-        _id: payload.sid,
-        userId: payload.sub,
-        refreshTokenHash: this.hashToken(refreshToken),
-      })
+    const removed = await this.sessions
+      .deleteOne({ _id: payload.sid, userId: payload.sub, refreshTokenHash: this.hashToken(refreshToken) })
       .exec();
+    if (removed.deletedCount) await this.accessTokens.deleteMany({ sessionId: payload.sid }).exec();
   }
-
-  async authenticateAccessToken(accessToken: string): Promise<string> {
+  async introspect(accessToken: string) {
     const payload = await this.verifyToken(accessToken, "access");
-    const [session, user] = await Promise.all([this.sessions.exists({ _id: payload.sid, userId: payload.sub, expiresAt: { $gt: new Date() } }), this.users.exists({ _id: payload.sub })]);
-    if (!session || !user) {
-      throw new UnauthorizedException("유효하지 않거나 만료된 로그인입니다.");
-    }
-
-    const userId = payload.sub;
-    return userId;
+    const [session, token, user] = await Promise.all([
+      this.sessions.findOne({ _id: payload.sid, userId: payload.sub, expiresAt: { $gt: new Date() } }).exec(),
+      this.accessTokens.exists({
+        _id: payload.jti,
+        userId: payload.sub,
+        sessionId: payload.sid,
+        tokenHash: this.hashToken(accessToken),
+        expiresAt: { $gt: new Date() },
+      }),
+      this.users.exists({ _id: payload.sub, googleSubject: { $type: "string" } }),
+    ]);
+    if (!session || !token || !user) throw new UnauthorizedException("유효하지 않거나 만료된 로그인입니다.");
+    return {
+      authenticated: true,
+      userId: payload.sub,
+      sessionId: payload.sid,
+      expiresAt: Math.min(payload.exp * 1000, session.expiresAt.getTime()),
+    };
   }
-
+  async authenticateAccessToken(accessToken: string): Promise<string> {
+    return (await this.introspect(accessToken)).userId;
+  }
   private async verifyToken(token: string, type: AuthTokenPayload["type"]): Promise<AuthTokenPayload> {
     try {
       const payload: unknown = await this.jwt.verifyAsync(token, {
@@ -128,16 +182,15 @@ export class AuthService implements OnModuleInit {
       throw new UnauthorizedException("유효하지 않거나 만료된 로그인입니다.");
     }
   }
-
-  private hashToken(token: string): string {
+  private hashToken(token: string) {
     return createHash("sha256").update(token).digest("hex");
   }
-
-  private async createRefreshToken(userId: string, sessionId: string) {
+  private async createSessionResponse(user: UserDocument): Promise<SessionResponseDto> {
+    const sessionId = randomUUID();
     const issuedAt = Math.floor(Date.now() / 1000);
     const expiresAt = issuedAt + REFRESH_TOKEN_TTL_SECONDS;
     const refreshToken = await this.jwt.signAsync(
-      { sub: userId, sid: sessionId, jti: randomUUID(), type: "refresh", iat: issuedAt },
+      { sub: user._id.toString(), sid: sessionId, jti: randomUUID(), type: "refresh", iat: issuedAt },
       {
         secret: this.config.getOrThrow<string>("REFRESH_JWT_SECRET"),
         algorithm: "HS256",
@@ -146,21 +199,12 @@ export class AuthService implements OnModuleInit {
         audience: JWT_AUDIENCE,
       },
     );
-    return { refreshToken, expiresAt: new Date(expiresAt * 1000) };
-  }
-
-  private async createSessionResponse(user: UserDocument): Promise<SessionResponseDto> {
-    const sessionId = randomUUID();
-    const tokens = await this.createRefreshToken(user._id.toString(), sessionId);
     await this.sessions.create({
       _id: sessionId,
       userId: user._id.toString(),
-      refreshTokenHash: this.hashToken(tokens.refreshToken),
-      expiresAt: tokens.expiresAt,
+      refreshTokenHash: this.hashToken(refreshToken),
+      expiresAt: new Date(expiresAt * 1000),
     });
-    return {
-      refreshToken: tokens.refreshToken,
-      user: { id: user._id.toString(), userId: user.userId, createdAt: user.createdAt },
-    };
+    return { refreshToken, user: this.profile(user) };
   }
 }
