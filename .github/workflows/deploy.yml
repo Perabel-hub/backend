@@ -21,7 +21,6 @@ jobs:
       - name: Configure SSH
         env:
           SSH_PRIVATE_KEY: ${{ secrets.GCP_SSH_KEY }}
-          SSH_KNOWN_HOSTS: ${{ secrets.GCP_KNOWN_HOSTS }}
         run: |
           set -euo pipefail
 
@@ -31,9 +30,6 @@ jobs:
           printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
 
-          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          chmod 600 ~/.ssh/known_hosts
-
       - name: Deploy on GCP
         env:
           GCP_HOST: ${{ secrets.GCP_HOST }}
@@ -42,18 +38,16 @@ jobs:
           ssh -i ~/.ssh/id_ed25519 \
               -o IdentitiesOnly=yes \
               -o BatchMode=yes \
-              -o StrictHostKeyChecking=yes \
+              -o StrictHostKeyChecking=accept-new \
               "$GCP_USER@$GCP_HOST" 'bash -se' <<'EOF'
             set -euo pipefail
 
-            cd ~/Backend
+            cd ~/backend
 
             git fetch origin master
             git reset --hard origin/master
 
             docker compose up -d --build --remove-orphans
-            
-            docker compose exec -T nginx nginx -t
 
             docker compose ps
           EOF

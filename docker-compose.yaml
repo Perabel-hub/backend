@@ -1,33 +1,17 @@
 services:
-  backend:
-    build: .
-    env_file:
-      - .env
-    expose:
+  game-server:
+    build:
+      context: .
+    ports:
       - "3001"
     environment:
       TZ: Asia/Seoul
-      TRUST_PROXY_HOPS: "1"
-      MONGODB_URI: "${MONGODB_URI}"
-      ACCESS_JWT_SECRET: "${ACCESS_JWT_SECRET}"
-      REFRESH_JWT_SECRET: "${REFRESH_JWT_SECRET}"
+      NODE_ENV: production
+      PORT: "3002"
+    init: true
     restart: unless-stopped
-
-  nginx:
-    image: nginx:alpine
-    ports:
-      - "80:80"
-      - "443:443"
-    volumes:
-      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
-      - ./certbot/www:/var/www/certbot:ro
-      - ./certbot/conf:/etc/letsencrypt:ro
-    depends_on:
-      - backend
-    restart: unless-stopped
-
-  certbot:
-    image: certbot/certbot
-    volumes:
-      - ./certbot/www:/var/www/certbot
-      - ./certbot/conf:/etc/letsencrypt
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
