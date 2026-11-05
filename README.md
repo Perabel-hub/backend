@@ -28,7 +28,7 @@ npm run start:prod
 docker compose up --build -d
 ```
 
-기본 포트는 코드에서 3000이므로 프론트엔드와 함께 실행할 때 `.env`에 `PORT=3001`을 설정하세요. Docker Compose는 3001을 사용합니다. `.env`는 이미지에 포함하지 않습니다. 기존 Toss 연동의 환경 설정도 기존대로 필요합니다.
+기본 포트는 코드에서 3000이므로 프론트엔드와 함께 실행할 때 `.env`에 `PORT=3001`을 설정하세요. Docker Compose는 3001을 사용합니다. `.env`는 이미지에 포함하지 않습니다. Toss 연동은 환율 API를 실제로 호출할 때 인증합니다. Toss 키가 없어도 Google 로그인 서버는 시작됩니다.
 
 ## 서버 연결
 

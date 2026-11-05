@@ -20,8 +20,6 @@ test("Google 로그인과 MongoDB 토큰 관리 HTTP 통합 테스트", { timeou
   });
   const { AppModule } = await import("../dist/app.module.js");
   const { configureApp } = await import("../dist/app.config.js");
-  const { TossService } = await import("../dist/toss/toss.service.js");
-  t.mock.method(TossService.prototype, "onModuleInit", async () => {});
   const realFetch = globalThis.fetch;
   const googleRequests = [];
   t.mock.method(globalThis, "fetch", async (url, options) => {
@@ -35,6 +33,7 @@ test("Google 로그인과 MongoDB 토큰 관리 HTTP 통합 테스트", { timeou
       const subject = options.headers.Authorization.slice(7);
       return Response.json({ sub: subject, email_verified: subject !== "unverified", email: "same-email@example.test" });
     }
+    if (String(url).startsWith("https://openapi.tossinvest.com")) throw new Error("Authentication startup must not call optional Toss APIs");
     return realFetch(url, options);
   });
   app = await NestFactory.create(AppModule, { logger: false, abortOnError: false });

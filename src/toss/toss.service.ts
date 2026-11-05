@@ -1,4 +1,4 @@
-import { Injectable, Logger, ServiceUnavailableException, type OnModuleInit } from "@nestjs/common";
+import { Injectable, Logger, ServiceUnavailableException } from "@nestjs/common";
 
 interface TossTokenResponse {
   access_token: string;
@@ -20,7 +20,7 @@ interface TossRateResponse {
 }
 
 @Injectable()
-export class TossService implements OnModuleInit {
+export class TossService {
   private readonly logger = new Logger(TossService.name);
   private readonly baseUrl = "https://openapi.tossinvest.com";
 
@@ -28,12 +28,7 @@ export class TossService implements OnModuleInit {
   private expiresAt = 0;
   private tokenPromise: Promise<string> | null = null;
 
-  // 모듈 시작 시 토큰 발급
-  async onModuleInit(): Promise<void> {
-    await this.getToken();
-    this.logger.log("토스 API 인증 완료");
-  }
-
+  // Authenticate lazily when rate() is requested; optional integrations must not block login startup.
   // 토큰 발급
   private async issueToken(): Promise<string> {
     const clientId = process.env.TOSS_CLIENT_ID;
