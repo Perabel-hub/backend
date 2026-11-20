@@ -77,3 +77,7 @@ npm test
 ```
 
 테스트는 실제 임시 MongoDB에서 Google 응답만 가짜로 대체해 로그인, 회원 중복 방지, 두 토큰의 해시·TTL, 등록되지 않은 토큰 거부, 만료·위조·유형 혼용, 동시 갱신·로그아웃을 확인합니다. 첫 실행은 테스트용 MongoDB 바이너리를 다운로드할 수 있습니다. 실제 Google 계정 로그인은 유효한 OAuth 자격 증명 등록 후 별도로 확인해야 합니다.
+
+### 로컬·운영 Google callback 분리
+
+`POST /auth/google/start`와 `POST /auth/google`는 선택적으로 `redirectUri`를 받습니다. 생략하면 `GOOGLE_REDIRECT_URI`를 사용합니다. 요청 값은 기본 URI, `http://localhost:3000/api/auth/callback`, `http://127.0.0.1:3000/api/auth/callback`, `GOOGLE_REDIRECT_URIS`의 쉼표로 구분한 URI 목록만 허용합니다. 로컬 frontend는 자신의 callback을 시작과 코드 교환 양쪽에 전달합니다. 사용하는 모든 주소를 Google Console의 승인된 리디렉션 URI에도 등록해야 합니다. 다른 개발 포트는 `GOOGLE_REDIRECT_URIS`에 명시하세요.

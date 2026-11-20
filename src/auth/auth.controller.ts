@@ -3,7 +3,7 @@ import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from "@nestjs/swa
 import { Throttle, ThrottlerGuard } from "@nestjs/throttler";
 import { AccessTokenGuard, type AuthenticatedRequest } from "./auth.guard.js";
 import { AuthService } from "./auth.service.js";
-import { AccessTokenResponseDto, GoogleCodeDto, RefreshTokenDto, SessionResponseDto, UserResponseDto } from "./dto/auth.dto.js";
+import { AccessTokenResponseDto, GoogleCodeDto, GoogleStartDto, RefreshTokenDto, SessionResponseDto, UserResponseDto } from "./dto/auth.dto.js";
 
 @ApiTags("Auth")
 @Controller("auth")
@@ -14,8 +14,8 @@ export class AuthController {
   @Post("google/start")
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "Google 로그인 URL과 PKCE 흐름 생성" })
-  start() {
-    return this.auth.start();
+  start(@Body() dto: GoogleStartDto) {
+    return this.auth.start(dto.redirectUri);
   }
   @Header("Cache-Control", "no-store")
   @Post("google")
@@ -23,7 +23,7 @@ export class AuthController {
   @ApiOperation({ summary: "Google 코드 검증 후 MongoDB 로그인 세션 생성" })
   @ApiOkResponse({ type: SessionResponseDto })
   google(@Body() dto: GoogleCodeDto) {
-    return this.auth.google(dto.code, dto.verifier);
+    return this.auth.google(dto.code, dto.verifier, dto.redirectUri);
   }
   @Header("Cache-Control", "no-store")
   @Post("accessToken")

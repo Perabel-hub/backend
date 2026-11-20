@@ -1,7 +1,14 @@
 import { ApiProperty } from "@nestjs/swagger";
-import { IsString, Matches, MaxLength, MinLength } from "class-validator";
+import { IsOptional, IsString, Matches, MaxLength, MinLength } from "class-validator";
 
-export class GoogleCodeDto {
+export class GoogleStartDto {
+  @ApiProperty({ required: false, description: "Allowed Google callback URI" })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2048)
+  redirectUri?: string;
+}
+export class GoogleCodeDto extends GoogleStartDto {
   @ApiProperty({ writeOnly: true, description: "Google authorization code" })
   @IsString()
   @MinLength(1)

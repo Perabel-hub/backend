@@ -1,4 +1,4 @@
-import { Injectable, UnauthorizedException, ServiceUnavailableException, type OnModuleInit } from "@nestjs/common";
+import { BadRequestException, Injectable, UnauthorizedException, ServiceUnavailableException, type OnModuleInit } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { JwtService } from "@nestjs/jwt";
 import { InjectModel } from "@nestjs/mongoose";
@@ -23,19 +23,28 @@ export class AuthService implements OnModuleInit {
   async onModuleInit() {
     await Promise.all([this.users.init(), this.sessions.init(), this.accessTokens.init()]);
   }
-  private googleConfig() {
+  private googleConfig(requestedRedirectUri?: string) {
     const clientId = this.config.get<string>("GOOGLE_CLIENT_ID");
     const clientSecret = this.config.get<string>("GOOGLE_CLIENT_SECRET");
     const redirectUri = this.config.get<string>("GOOGLE_REDIRECT_URI");
     if (!clientId || !clientSecret || !redirectUri) throw new ServiceUnavailableException("Google login is not configured");
     const uri = new URL(redirectUri);
-    if (uri.protocol !== "https:" && !(uri.protocol === "http:" && uri.hostname === "localhost"))
-      throw new ServiceUnavailableException("Google redirect URI must use HTTPS");
-    return { clientId, clientSecret, redirectUri };
+    if (uri.protocol !== "https:" && !(uri.protocol === "http:" && uri.hostname === "localhost")) throw new ServiceUnavailableException("Google redirect URI must use HTTPS");
+    const allowed = new Set([
+      redirectUri,
+      'http://localhost:3000/api/auth/callback',
+      'http://127.0.0.1:3000/api/auth/callback',
+      ...(this.config.get<string>("GOOGLE_REDIRECT_URIS") || "").split(",").map(value => value.trim()).filter(Boolean),
+    ]);
+    const selected = requestedRedirectUri ?? redirectUri;
+    if (!allowed.has(selected)) throw new BadRequestException("Google redirect URI is not allowed");
+    const selectedUri = new URL(selected);
+    if (selectedUri.protocol !== "https:" && !(selectedUri.protocol === "http:" && ["localhost", "127.0.0.1"].includes(selectedUri.hostname)))
+      throw new BadRequestException("Google redirect URI must use HTTPS or loopback HTTP");
+    return { clientId, clientSecret, redirectUri: selected };
   }
-
-  start() {
-    const { clientId, redirectUri } = this.googleConfig();
+  start(redirectUriOverride?: string) {
+    const { clientId, redirectUri } = this.googleConfig(redirectUriOverride);
     const state = randomBytes(32).toString("base64url"),
       verifier = randomBytes(32).toString("base64url");
     const url = new URL("https://accounts.google.com/o/oauth2/v2/auth");
@@ -52,10 +61,10 @@ export class AuthService implements OnModuleInit {
     return { url: url.toString(), state, verifier };
   }
 
-  async google(code: string, verifier: string) {
+  async google(code: string, verifier: string, redirectUriOverride?: string) {
     if (typeof code !== "string" || !code || code.length > 4096 || typeof verifier !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(verifier))
       throw new UnauthorizedException("Invalid Google authorization");
-    const { clientId, clientSecret, redirectUri } = this.googleConfig();
+    const { clientId, clientSecret, redirectUri } = this.googleConfig(redirectUriOverride);
     let subject: string;
     try {
       const response = await fetch("https://oauth2.googleapis.com/token", {
@@ -89,11 +98,7 @@ export class AuthService implements OnModuleInit {
 
     // Never link accounts by client input or email; Google subject is the unique identity.
     const account = await this.users
-      .findOneAndUpdate(
-        { googleSubject: subject },
-        { $setOnInsert: { googleSubject: subject, userId: `google_${randomUUID()}` } },
-        { upsert: true, returnDocument: "after", runValidators: true },
-      )
+      .findOneAndUpdate({ googleSubject: subject }, { $setOnInsert: { googleSubject: subject, userId: `google_${randomUUID()}` } }, { upsert: true, returnDocument: "after", runValidators: true })
       .exec();
     return this.createSessionResponse(account);
   }
@@ -109,9 +114,7 @@ export class AuthService implements OnModuleInit {
   private async refreshSession(refreshToken: string) {
     const payload = await this.verifyToken(refreshToken, "refresh");
     const [session, user] = await Promise.all([
-      this.sessions
-        .findOne({ _id: payload.sid, userId: payload.sub, refreshTokenHash: this.hashToken(refreshToken), expiresAt: { $gt: new Date() } })
-        .exec(),
+      this.sessions.findOne({ _id: payload.sid, userId: payload.sub, refreshTokenHash: this.hashToken(refreshToken), expiresAt: { $gt: new Date() } }).exec(),
       this.users.findOne({ _id: payload.sub, googleSubject: { $type: "string" } }).exec(),
     ]);
     if (!session || !user) throw new UnauthorizedException("유효하지 않거나 만료된 로그인입니다.");
@@ -139,9 +142,7 @@ export class AuthService implements OnModuleInit {
   }
   async logout(refreshToken: string): Promise<void> {
     const payload = await this.verifyToken(refreshToken, "refresh");
-    const removed = await this.sessions
-      .deleteOne({ _id: payload.sid, userId: payload.sub, refreshTokenHash: this.hashToken(refreshToken) })
-      .exec();
+    const removed = await this.sessions.deleteOne({ _id: payload.sid, userId: payload.sub, refreshTokenHash: this.hashToken(refreshToken) }).exec();
     if (removed.deletedCount) await this.accessTokens.deleteMany({ sessionId: payload.sid }).exec();
   }
   async introspect(accessToken: string) {
