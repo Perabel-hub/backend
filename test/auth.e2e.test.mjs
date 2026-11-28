@@ -63,6 +63,22 @@ test("Google 로그인과 MongoDB 토큰 관리 HTTP 통합 테스트", { timeou
     return { ...result.data, ...issued.data };
   }
   let auth;
+  await t.test("닉네임은 MongoDB 계정에 저장되고 재로그인·세션 조회에서도 유지된다", async () => {
+    const member = await login("nickname-member");
+    const save = nickname => request("/auth/profile", { body: { refreshToken: member.refreshToken, nickname } });
+    const result = await save("  오목 친구  ");
+    assert.equal(result.status, 200);
+    assert.deepEqual(result.data, { userId: member.user.id, nickname: "오목 친구" });
+    assert.equal((await users.findById(member.user.id).lean()).nickname, "오목 친구");
+    assert.equal((await profile(member.accessToken)).data.nickname, "오목 친구");
+    assert.equal((await request("/auth/session", { body: { refreshToken: member.refreshToken } })).data.nickname, "오목 친구");
+    assert.equal((await google("nickname-member")).data.user.nickname, "오목 친구");
+    for (const nickname of ["", "   ", "x".repeat(17), "line\nbreak", {}, null]) assert.equal((await save(nickname)).status, 400);
+    assert.equal((await request("/auth/profile", { body: { refreshToken: member.refreshToken, nickname: "변경", userId: "another-account" } })).status, 400);
+    await logout(member.refreshToken);
+    assert.equal((await save("만료된 저장")).status, 401);
+    assert.equal((await users.findById(member.user.id).lean()).nickname, "오목 친구");
+  });
   await t.test("비밀번호 API는 제거하고 Google·토큰 API를 명세에 제공한다", async () => {
     const { data } = await request("/openapi.json");
     for (const path of ["/auth/login", "/auth/signup"]) {

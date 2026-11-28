@@ -8,6 +8,9 @@ export class User {
   @Prop({ type: String, required: true, trim: true, lowercase: true })
   userId!: string;
 
+  @Prop({ type: String, trim: true, minlength: 1, maxlength: 16 })
+  nickname?: string;
+
   @Prop({ type: String, select: false })
   googleSubject?: string;
 

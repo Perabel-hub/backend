@@ -3,7 +3,7 @@ import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from "@nestjs/swa
 import { Throttle, ThrottlerGuard } from "@nestjs/throttler";
 import { AccessTokenGuard, type AuthenticatedRequest } from "./auth.guard.js";
 import { AuthService } from "./auth.service.js";
-import { AccessTokenResponseDto, GoogleCodeDto, GoogleStartDto, RefreshTokenDto, SessionResponseDto, UserResponseDto } from "./dto/auth.dto.js";
+import { AccessTokenResponseDto, GoogleCodeDto, GoogleStartDto, RefreshTokenDto, SessionResponseDto, UserResponseDto, UpdateProfileDto } from "./dto/auth.dto.js";
 
 @ApiTags("Auth")
 @Controller("auth")
@@ -39,6 +39,14 @@ export class AuthController {
   @Throttle({ default: { limit: 120, ttl: 60000 } })
   session(@Body() dto: RefreshTokenDto) {
     return this.auth.session(dto.refreshToken);
+  }
+  @Header("Cache-Control", "no-store")
+  @Post("profile")
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
+  @ApiOperation({ summary: "로그인 계정의 닉네임을 MongoDB에 저장" })
+  updateProfile(@Body() dto: UpdateProfileDto) {
+    return this.auth.updateProfile(dto.refreshToken, dto.nickname);
   }
   @Header("Cache-Control", "no-store")
   @Post("logout")

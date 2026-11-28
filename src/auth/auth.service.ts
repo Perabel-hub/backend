@@ -104,7 +104,7 @@ export class AuthService implements OnModuleInit {
   }
 
   private profile(user: UserDocument): UserResponseDto {
-    return { id: user._id.toString(), userId: user.userId, createdAt: user.createdAt };
+    return { id: user._id.toString(), userId: user.userId, createdAt: user.createdAt, ...(user.nickname ? { nickname: user.nickname } : {}) };
   }
   async me(userId: string): Promise<UserResponseDto> {
     const user = await this.users.findOne({ _id: userId, googleSubject: { $type: "string" } }).exec();
@@ -122,7 +122,20 @@ export class AuthService implements OnModuleInit {
   }
   async session(refreshToken: string) {
     const { user } = await this.refreshSession(refreshToken);
-    return { authenticated: true, userId: user._id.toString() };
+    return { authenticated: true, userId: user._id.toString(), ...(user.nickname ? { nickname: user.nickname } : {}) };
+  }
+  async updateProfile(refreshToken: string, value: string) {
+    const { user } = await this.refreshSession(refreshToken);
+    const nickname = typeof value === "string" ? value.trim().normalize("NFC") : "";
+    if (!nickname || nickname.length > 16 || /[\u0000-\u001f\u007f]/u.test(nickname))
+      throw new BadRequestException("닉네임은 제어 문자를 제외한 1~16자로 입력해 주세요.");
+    const updated = await this.users.findOneAndUpdate(
+      { _id: user._id, googleSubject: { $type: "string" } },
+      { $set: { nickname } },
+      { returnDocument: "after", runValidators: true },
+    ).exec();
+    if (!updated) throw new UnauthorizedException("유효하지 않은 로그인입니다.");
+    return { userId: updated._id.toString(), nickname: updated.nickname! };
   }
   async issueAccessToken(refreshToken: string): Promise<AccessTokenResponseDto> {
     const { payload, session } = await this.refreshSession(refreshToken);

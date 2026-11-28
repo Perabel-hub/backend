@@ -22,6 +22,7 @@ export class GoogleCodeDto extends GoogleStartDto {
 export class UserResponseDto {
   @ApiProperty() id!: string;
   @ApiProperty() userId!: string;
+  @ApiProperty({ required: false }) nickname?: string;
   @ApiProperty({ type: String, format: "date-time" }) createdAt!: Date;
 }
 export class RefreshTokenDto {
@@ -30,6 +31,15 @@ export class RefreshTokenDto {
   @MinLength(1)
   @MaxLength(4096)
   refreshToken!: string;
+}
+export class UpdateProfileDto extends RefreshTokenDto {
+  @ApiProperty({ description: "계정 닉네임", minLength: 1, maxLength: 16 })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(16)
+  @Matches(/\S/u)
+  @Matches(/^[^\u0000-\u001f\u007f]+$/u)
+  nickname!: string;
 }
 export class SessionResponseDto {
   @ApiProperty() refreshToken!: string;
