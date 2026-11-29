@@ -1,15 +1,67 @@
+name: perabel
+
+x-worker: &worker
+  environment:
+    NODE_ENV: production
+    NATS_SERVERS: nats://nats:4222
+    NATS_TOKEN: ${NATS_TOKEN:?Set NATS_TOKEN in backend/.env}
+    HEALTH_PORT: '3010'
+  depends_on: [nats]
+  init: true
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: '10m'
+      max-file: '3'
+
 services:
+  nats:
+    image: nats:2.11-alpine
+    command: ['--auth', '${NATS_TOKEN:?Set NATS_TOKEN}', '--http_port', '8222']
+    ports:
+      - '127.0.0.1:${NATS_PORT:-4222}:4222'
+    restart: unless-stopped
   backend:
     build: .
-    env_file:
-      - .env
+    env_file: .env
     ports:
-      - "${BACKEND_SERVER_PORT:-3001}:3001"
+      - '${BACKEND_SERVER_PORT:-3001}:3001'
+      # Temporary compatibility for installations still proxying game.perabel.xyz to :3002.
+      - '${GAME_SERVER_PORT:-3002}:3001'
     environment:
-      PORT: "3001"
+      NODE_ENV: production
+      PORT: '3001'
+      HOST: 0.0.0.0
       TZ: Asia/Seoul
-      TRUST_PROXY_HOPS: "1"
-      MONGODB_URI: "${MONGODB_URI}"
-      ACCESS_JWT_SECRET: "${ACCESS_JWT_SECRET}"
-      REFRESH_JWT_SECRET: "${REFRESH_JWT_SECRET}"
+      TRUST_PROXY_HOPS: '1'
+      NATS_SERVERS: nats://nats:4222
+      NATS_TOKEN: ${NATS_TOKEN:?Set NATS_TOKEN}
+      FRONTEND_ORIGINS: ${FRONTEND_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000,https://front.perabel.xyz}
+    depends_on: [nats]
+    init: true
     restart: unless-stopped
+  gomoku-server:
+    <<: *worker
+    image: perabel-gomoku:local
+    build: ../gomoku-server
+  chess-server:
+    <<: *worker
+    image: perabel-chess:local
+    build: ../chess-server
+  janggi-server:
+    <<: *worker
+    image: perabel-janggi:local
+    build: ../janggi-server
+  go-server:
+    <<: *worker
+    image: perabel-go:local
+    build: ../go-server
+  othello-server:
+    <<: *worker
+    image: perabel-othello:local
+    build: ../othello-server
+  poker-server:
+    <<: *worker
+    image: perabel-poker:local
+    build: ../poker-server

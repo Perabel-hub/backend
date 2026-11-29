@@ -44,6 +44,14 @@ jobs:
 
             cd ~/backend
 
+            # Each game is now an independent sibling checkout. Do not build an old combined game-server.
+            for game in gomoku go chess janggi othello poker; do
+              test -f "../${game}-server/package-lock.json" || {
+                echo "Missing ../${game}-server checkout; provision the independent game projects first."
+                exit 1
+              }
+            done
+
             git fetch origin master
             git reset --hard origin/master
 

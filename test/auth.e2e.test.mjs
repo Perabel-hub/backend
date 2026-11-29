@@ -14,6 +14,7 @@ test("Google 로그인과 MongoDB 토큰 관리 HTTP 통합 테스트", { timeou
   let app;
   t.after(async () => { try { await app?.close(); } finally { await mongo.stop(); } });
   Object.assign(process.env, {
+    NODE_ENV: 'test',
     MONGODB_URI: mongo.getUri("perabel_auth_test"), ACCESS_JWT_SECRET: randomBytes(32).toString("hex"),
     REFRESH_JWT_SECRET: randomBytes(32).toString("hex"), PORT: "3001", GOOGLE_CLIENT_ID: "test-client",
     GOOGLE_CLIENT_SECRET: "test-secret", GOOGLE_REDIRECT_URI: "http://localhost:3000/api/auth/callback",

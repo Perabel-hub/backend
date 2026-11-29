@@ -3,6 +3,7 @@ import { ConfigModule, ConfigService } from "@nestjs/config";
 import { MongooseModule } from "@nestjs/mongoose";
 import { AuthModule } from "./auth/auth.module.js";
 import { validateEnvironment } from "./config/environment.js";
+import { RoomsModule } from "./rooms/rooms.module.js";
 import { TossModule } from "./toss/toss.module.js";
 
 @Module({
@@ -19,6 +20,7 @@ import { TossModule } from "./toss/toss.module.js";
     }),
     AuthModule,
     TossModule,
+    RoomsModule,
   ],
   controllers: [],
 })

@@ -1,0 +1,63 @@
+import { Injectable, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
+import { connect, JSONCodec, type NatsConnection } from 'nats';
+import type { GameRoom } from '../rooms/room.types.js';
+import type { GameType } from '../games/catalog.js';
+export const SUBJECT_PREFIX = 'perabel.games.v1';
+export type GameOperation = 'start' | 'gomokuMove' | 'gomokuResign' | 'gomokuUndo' | 'pokerAction' | 'boardMove' | 'boardResign' | 'advance';
+export interface GameRequest {
+    version: 1;
+    gameType: GameType;
+    operation: GameOperation;
+    room: GameRoom;
+    actor: string;
+    data?: unknown;
+}
+export type GameReply = {
+    success: true;
+    room: GameRoom;
+} | {
+    success: false;
+    message: string;
+};
+export function natsOptions(name: string) {
+    return {
+        servers: (process.env.NATS_SERVERS || 'nats://127.0.0.1:4222').split(','),
+        name,
+        token: process.env.NATS_TOKEN || undefined,
+        maxReconnectAttempts: -1,
+        reconnectTimeWait: 1000,
+        timeout: 3000,
+    };
+}
+@Injectable()
+export class GameTransport implements OnModuleInit, OnModuleDestroy {
+    private connection?: NatsConnection;
+    private readonly codec = JSONCodec<GameRequest | GameReply>();
+    async onModuleInit() {
+        // Authentication tests can boot without NATS; production never bypasses it.
+        if (process.env.NODE_ENV === 'test')
+            return;
+        this.connection = await connect(natsOptions('perabel-central'));
+    }
+    async request(request: GameRequest): Promise<GameRoom> {
+        if (!this.connection || this.connection.isClosed())
+            throw new Error('게임 서버 연결을 확인해 주세요.');
+        try {
+            const response = await this.connection.request(`${SUBJECT_PREFIX}.${request.gameType}.command`, this.codec.encode(request), { timeout: 5000 });
+            const reply = this.codec.decode(response.data) as GameReply;
+            if (!reply.success)
+                throw new Error(reply.message);
+            if (reply.room?.id !== request.room.id || reply.room.gameType !== request.gameType)
+                throw new Error('게임 서버 응답이 올바르지 않습니다.');
+            return reply.room;
+        }
+        catch (error) {
+            if (error instanceof Error && ['503', 'TIMEOUT', 'CONNECTION_CLOSED'].includes((error as Error & {
+                code?: string;
+            }).code ?? ''))
+                throw new Error('해당 게임 서버가 응답하지 않습니다. 잠시 후 다시 시도해 주세요.');
+            throw error;
+        }
+    }
+    async onModuleDestroy() { await this.connection?.drain(); }
+}
