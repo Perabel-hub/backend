@@ -5,6 +5,7 @@ import type { GameRoom } from './room.types.js';
 import { CommunicationLogger } from '../logging/communication-logger.service.js';
 import { BackendTokenVerifier } from '../auth/backend-token-verifier.js';
 import { RoomsService } from './rooms.service.js';
+import { allowGuestPacket } from './guest-access.js';
 @WebSocketGateway({
     cors: {
         origin: (origin, callback) => {
@@ -70,12 +71,28 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
         }
     }
     private readonly accountConnections = new Map<string, Socket>();
+    private readonly guestConnections = new Set<string>();
+    presence() {
+        return {
+            guests: this.guestConnections.size,
+            users: [...this.accountConnections.values()].filter(client => client.connected).map(client => ({
+                userId: client.data.userId as string,
+                roomCode: (client.data.roomCode as string | undefined) ?? null,
+                connectedAt: client.data.connectedAt as number,
+            })),
+        };
+    }
     @WebSocketServer()
     server!: Server;
     constructor(private readonly roomsService: RoomsService, private readonly auth: BackendTokenVerifier, private readonly communicationLogger: CommunicationLogger) { }
     private readonly authTimers = new Map<string, ReturnType<typeof setTimeout>>();
     afterInit(server: Server) {
         server.use((client, next) => {
+            if (client.handshake.auth?.guest === true && !client.handshake.auth?.token) {
+                client.data.guest = true;
+                next();
+                return;
+            }
             void this.auth
                 .verify(client.handshake.auth?.token)
                 .then((identity) => {
@@ -135,6 +152,13 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
         }
     }
     handleConnection(client: Socket) {
+        client.data.connectedAt = Date.now();
+        if (client.data.guest) {
+            this.guestConnections.add(client.id);
+            client.use((packet, next) => allowGuestPacket(packet, next));
+            void client.join('lobby');
+            return;
+        }
         const userId = client.data.userId as string;
         const previous = this.accountConnections.get(userId);
         this.accountConnections.set(userId, client);
@@ -350,6 +374,7 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
         }
     }
     async handleDisconnect(client: Socket) {
+        if (client.data.guest) { this.guestConnections.delete(client.id); return; }
         const userId = client.data.userId as string;
         if (this.accountConnections.get(userId) === client)
             this.accountConnections.delete(userId);
@@ -445,6 +470,7 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
         this.recoveries.forEach((entry) => clearTimeout(entry.timer));
         this.recoveries.clear();
         this.accountConnections.clear();
+        this.guestConnections.clear();
         this.authTimers.forEach(clearTimeout);
         this.authTimers.clear();
         this.timers.forEach(clearTimeout);

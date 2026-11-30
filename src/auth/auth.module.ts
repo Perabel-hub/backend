@@ -5,6 +5,7 @@ import { MongooseModule } from "@nestjs/mongoose";
 import { ThrottlerGuard, ThrottlerModule } from "@nestjs/throttler";
 import { User, UserSchema } from "#src/users/user.schema.js";
 import { AccessTokenGuard } from "./auth.guard.js";
+import { AdminGuard } from "./admin.guard.js";
 import { AuthController } from "./auth.controller.js";
 import { AuthService } from "./auth.service.js";
 import { AccessToken, AccessTokenSchema } from "./access-token.schema.js";
@@ -43,7 +44,7 @@ import { ACCESS_TOKEN_TTL_SECONDS, JWT_AUDIENCE, JWT_ISSUER } from "#src/constan
     ThrottlerModule.forRoot([{ ttl: 60000, limit: 10 }]),
   ],
   controllers: [AuthController],
-  providers: [AuthService, AccessTokenGuard, ThrottlerGuard],
-  exports: [AuthService, AccessTokenGuard, JwtModule],
+  providers: [AuthService, AccessTokenGuard, AdminGuard, ThrottlerGuard],
+  exports: [AuthService, AccessTokenGuard, AdminGuard, JwtModule],
 })
 export class AuthModule {}

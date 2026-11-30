@@ -33,6 +33,7 @@ export function natsOptions(name: string) {
 export class GameTransport implements OnModuleInit, OnModuleDestroy {
     private connection?: NatsConnection;
     private readonly codec = JSONCodec<GameRequest | GameReply>();
+    isConnected() { return !!this.connection && !this.connection.isClosed(); }
     async onModuleInit() {
         // Authentication tests can boot without NATS; production never bypasses it.
         if (process.env.NODE_ENV === 'test')

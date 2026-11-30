@@ -10,6 +10,7 @@ import { AuthSession } from "./auth-session.schema.js";
 import { AccessToken } from "./access-token.schema.js";
 import { isAuthTokenPayload, type AuthTokenPayload } from "./auth-token.js";
 import type { AccessTokenResponseDto, SessionResponseDto, UserResponseDto } from "./dto/auth.dto.js";
+import { adminUserIds } from './admin.guard.js';
 
 @Injectable()
 export class AuthService implements OnModuleInit {
@@ -122,7 +123,14 @@ export class AuthService implements OnModuleInit {
   }
   async session(refreshToken: string) {
     const { user } = await this.refreshSession(refreshToken);
-    return { authenticated: true, userId: user._id.toString(), ...(user.nickname ? { nickname: user.nickname } : {}) };
+    return { authenticated: true, userId: user._id.toString(), isAdmin: adminUserIds(this.config.get('ADMIN_USER_IDS')).includes(user._id.toString()), ...(user.nickname ? { nickname: user.nickname } : {}) };
+  }
+  async adminAccounts(userIds: string[]) {
+    const [registeredUsers, users] = await Promise.all([
+      this.users.countDocuments({ googleSubject: { $type: 'string' } }).exec(),
+      this.users.find({ _id: { $in: userIds.slice(0, 200) } }).select('_id nickname').lean().exec(),
+    ]);
+    return { registeredUsers, nicknames: Object.fromEntries(users.map(user => [String(user._id), user.nickname || '닉네임 미설정'])) };
   }
   async updateProfile(refreshToken: string, value: string) {
     const { user } = await this.refreshSession(refreshToken);

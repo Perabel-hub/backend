@@ -26,6 +26,10 @@ export function validateEnvironment(config: Record<string, unknown>) {
   if (!Number.isSafeInteger(proxyHops) || proxyHops < 0) {
     throw new Error("TRUST_PROXY_HOPS는 0 이상의 정수여야 합니다.");
   }
+  if (config.ADMIN_USER_IDS !== undefined && (typeof config.ADMIN_USER_IDS !== 'string' ||
+    config.ADMIN_USER_IDS.split(',').map(id => id.trim()).filter(Boolean).some(id => !/^[a-f0-9]{24}$/i.test(id)))) {
+    throw new Error('ADMIN_USER_IDS에는 관리자 MongoDB 회원 ID를 쉼표로 구분해 입력하세요.');
+  }
 
   return { ...config, PORT: port, TRUST_PROXY_HOPS: proxyHops, MONGODB_URI: uri, ACCESS_JWT_SECRET: accessSecret, REFRESH_JWT_SECRET: refreshSecret };
 }
