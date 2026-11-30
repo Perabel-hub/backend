@@ -6,7 +6,8 @@ RUN npm ci
 
 COPY tsconfig.json nest-cli.json ./
 COPY src ./src
-RUN npm run build && npm prune --omit=dev
+RUN npm run build && npm prune --omit=dev \
+  && node --input-type=module -e "import 'reflect-metadata'; await Promise.all(['@nestjs/core', '@nestjs/platform-express', '@nestjs/platform-socket.io', '@nestjs/websockets'].map(name => import(name)))"
 
 FROM node:22-bookworm-slim AS runtime
 
