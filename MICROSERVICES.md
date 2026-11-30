@@ -106,3 +106,37 @@ npm run test:nats
 각 게임 프로젝트의 GitHub Actions는 단위 테스트, 실제 NATS 통합 테스트, 독립 Docker 빌드를 수행합니다. 게임 프로젝트를 원격 저장소에 올린 후 실행할 수 있습니다. backend의 배포 작업은 서버에 형제 프로젝트가 모두 있는지 먼저 확인합니다.
 
 실제 전환 시에는 진행 중인 대국을 종료하고 기존 3001·3002 컨테이너와의 포트 충돌을 정리해야 합니다. 이 작업에서는 운영 컨테이너를 중단하거나 배포하지 않았습니다.
+
+## 게임 서버 push 자동 배포
+
+각 게임 저장소의 `main` 브랜치에 push하면 기존 CI 성공 후 해당 게임 서비스만 자동 갱신합니다. backend와 frontend는 기존 `master` 배포를 사용합니다.
+
+각 게임 저장소의 Actions Secrets에 `GCP_HOST`, `GCP_USER`, `GCP_SSH_KEY`를 설정합니다. 조직 Secrets를 공유한다면 여섯 저장소 모두에 접근을 허용합니다. 모든 배포는 같은 VM 로그인 계정을 사용합니다.
+
+| GitHub 저장소 | VM checkout 경로 | 중앙 Compose 서비스 |
+| --- | --- | --- |
+| `perabel-gomoku` | `~/gomoku-server` | `gomoku-server` |
+| `perabel-go` | `~/go-server` | `go-server` |
+| `perabel-chess` | `~/chess-server` | `chess-server` |
+| `perabel-janggi` | `~/janggi-server` | `janggi-server` |
+| `perabel-othello` | `~/othello-server` | `othello-server` |
+| `perabel-poker` | `~/poker-server` | `poker-server` |
+
+VM에는 최신 Docker Compose v2(`--wait` 지원), Git, `flock`이 필요합니다. `~/backend/.env`를 준비하고 중앙 NATS를 먼저 실행합니다. 비공개 저장소는 아래처럼 VM에서 접근 권한을 설정해 최초 clone합니다. 공개 저장소는 게임의 첫 자동 배포 때 clone할 수 있습니다.
+
+```bash
+# GCP VM의 Bash에서 실행합니다. GitHub 저장소를 읽을 권한이 필요합니다.
+for game in gomoku go chess janggi othello poker; do
+  git clone "git@github.com:Perabel-hub/perabel-${game}.git" "${HOME}/${game}-server"
+done
+cd ~/backend
+docker compose up -d nats
+```
+
+각 게임의 배포 스크립트는 `~/backend/docker-compose.yaml`과 `~/backend/.env`를 지정해 `docker compose up -d --build --no-deps --wait`를 해당 서비스 하나에만 실행합니다. 게임별 standalone Compose는 자동 배포에서 사용하지 않습니다.
+
+GitHub Actions의 동시 실행 제어는 저장소별로 적용되므로, backend와 게임 배포는 VM의 `~/.perabel-deploy.lock`을 추가로 공유합니다. backend의 잠금 추가 워크플로도 함께 push해야 교차 저장소 배포가 순서대로 실행됩니다.
+
+뒤늦게 끝난 CI가 예전 커밋을 배포하지 않도록 원격 `main`의 최신 커밋과 검증한 SHA가 다르면 배포를 건너뜁니다. 수정된 원격 checkout은 덮어쓰지 않고 실패하며, 게임 컨테이너가 정상 상태가 되어야 배포가 성공합니다.
+
+자세한 프로젝트별 설정은 각 게임의 `DEPLOYMENT.md`에 있습니다.

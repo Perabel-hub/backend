@@ -42,6 +42,10 @@ jobs:
               "$GCP_USER@$GCP_HOST" 'bash -se' <<'EOF'
             set -euo pipefail
 
+            # Share the VM deployment lock with every game repository.
+            exec 9>"$HOME/.perabel-deploy.lock"
+            flock -w 900 9
+
             cd ~/backend
 
             # Each game is now an independent sibling checkout. Do not build an old combined game-server.
