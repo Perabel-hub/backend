@@ -293,7 +293,7 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
         const roomCode = typeof data?.roomCode === 'string'
             ? data.roomCode.trim().toUpperCase()
             : '';
-        if (!/^[A-Z0-9]{6}$/.test(roomCode)) {
+        if (!/^(?:[1-9]\d{0,18}|[A-Z0-9]{6})$/.test(roomCode)) {
             return { success: false, message: 'Invalid room code' };
         }
         client.data.roomOperation = true;

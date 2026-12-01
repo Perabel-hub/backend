@@ -2,16 +2,16 @@
 
 방 목록은 비로그인 연결에서도 실시간으로 조회할 수 있습니다. 비로그인 소켓은 `room:list`만 허용하며, 방 생성·입장·채팅·게임 명령은 처리하지 않습니다. 토큰 검증에 실패한 연결은 비로그인 연결로 자동 전환하지 않습니다.
 
-관리자 화면은 frontend의 `/admin`, 데이터 API는 backend의 `GET /admin/overview`입니다. API는 MongoDB 세션에 연결된 access token을 검증한 후 관리자 허용 목록을 추가로 검사합니다. 관리자 여부는 클라이언트가 지정할 수 없습니다.
+관리자 화면은 frontend의 `/admin`, 데이터 API는 backend의 `GET /admin/overview`입니다. 화면을 렌더링하기 전에 서버가 세션과 관리자 권한을 확인합니다. API에서도 MongoDB 세션에 연결된 access token을 검증한 후 관리자 허용 목록을 추가로 검사합니다. 관리자 여부는 클라이언트가 지정할 수 없습니다.
 
 ## 관리자 지정
 
 1. Google 로그인 후 닉네임을 설정합니다.
-2. 상단 프로필 메뉴의 `회원 ID`를 확인합니다. 이 값은 MongoDB 회원 `_id`이며 Google ID나 닉네임이 아닙니다.
+2. 상단 프로필 메뉴의 `회원 ID`를 확인합니다. 신규 계정은 Snowflake ID를 사용하며, 기존 계정은 원래 회원 ID를 유지합니다. Google ID나 닉네임을 입력하면 안 됩니다.
 3. 서버의 `backend/.env`에 등록합니다. 여러 명은 쉼표로 구분합니다.
 
 ```dotenv
-ADMIN_USER_IDS=관리자의_24자리_MongoDB_회원_ID
+ADMIN_USER_IDS=관리자의_회원_ID
 ```
 
 빈 값은 모든 계정의 관리자 접근을 거부합니다. 변경 후 backend 컨테이너를 재생성하고 브라우저를 새로고침하면 프로필 메뉴에 관리자 페이지 링크가 표시됩니다. 중앙 backend 재시작은 메모리의 진행 중인 방·대국을 초기화하므로 대국이 없는 시점에 적용합니다.
@@ -27,3 +27,8 @@ ADMIN_USER_IDS=관리자의_24자리_MongoDB_회원_ID
 비로그인 접속은 탭별 소켓 연결 수입니다. 이 값은 고유 방문자 수가 아닙니다. 관리자 API는 방 비밀번호, 채팅 본문, 카드·덱, 토큰을 반환하지 않습니다. NATS 연결 상태만으로 게임 워커의 상태를 판정하지 않습니다.
 
 배포는 backend를 먼저 갱신한 뒤 frontend를 갱신합니다. 기존 서버에서 맞춘 NestJS 패키지 버전과 `package-lock.json`도 저장소에 반영해야 합니다.
+
+
+## Snowflake ID 설정
+
+중앙 backend가 하나인 현재 구성은 `SNOWFLAKE_WORKER_ID=0`을 사용합니다. 동시에 실행하는 backend마다 서로 다른 worker ID가 필요합니다. 자세한 구조와 기존 ID 호환 정책은 [IDS.md](IDS.md)를 참고하세요.

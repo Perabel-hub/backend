@@ -6,7 +6,8 @@ import { Injectable, Optional } from '@nestjs/common';
 import { BoardEngine } from '../games/board/board.engine.js';
 import { isBoardGame, isGameType } from '../games/catalog.js';
 import { GameTransport, type GameOperation, type GameRequest } from '../messaging/game-transport.js';
-import { randomInt, randomUUID, randomBytes, scryptSync, timingSafeEqual, } from 'node:crypto';
+import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { nextSnowflakeId } from '../ids/snowflake.js';
 @Injectable()
 export class RoomsService {
     constructor(
@@ -337,7 +338,7 @@ export class RoomsService {
             return { roomCode, message: existing };
         }
         const message = {
-            id: randomUUID(),
+            id: nextSnowflakeId(),
             playerId,
             text,
             sentAt: Date.now(),
@@ -416,16 +417,8 @@ export class RoomsService {
             throw new Error('방장만 다른 참가자를 관리할 수 있어요.');
         return room;
     }
-    generateRoomCode(attempt = 0): string {
-        if (attempt >= 100) {
-            throw new Error('Unable to generate a unique room code. Please try again');
-        }
-        const CHARACTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-        const CODE_LENGTH = 6;
-        const roomCode = Array.from({ length: CODE_LENGTH }, () => CHARACTERS[randomInt(CHARACTERS.length)]).join('');
-        return this.rooms.has(roomCode)
-            ? this.generateRoomCode(attempt + 1)
-            : roomCode;
+    generateRoomCode(): string {
+        return nextSnowflakeId();
     }
     create(name: string, hostId: string, maxPlayer: number, gameType: unknown = 'poker', settings: {
         password?: unknown;
@@ -442,6 +435,7 @@ export class RoomsService {
         const forbidDoubleThree = settings.gomokuForbidDoubleThree === undefined ? true : settings.gomokuForbidDoubleThree;
         if (typeof forbidDoubleThree !== 'boolean')
             throw new Error('3·3 금수 설정을 확인해 주세요.');
+        const roomId = this.generateRoomCode();
         const room: GameRoom = {
             gomokuForbidDoubleThree: forbidDoubleThree,
             gomokuTurnSeconds: turnSeconds,
@@ -450,8 +444,8 @@ export class RoomsService {
             boardSize,
             hasPassword: !!password,
             disconnected: {},
-            id: randomUUID(),
-            roomCode: this.generateRoomCode(),
+            id: roomId,
+            roomCode: roomId,
             name,
             hostId,
             maxPlayer,

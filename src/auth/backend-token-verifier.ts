@@ -46,7 +46,7 @@ export class BackendTokenVerifier {
         const body = await this.auth.introspect(token);
         if (body.authenticated !== true ||
             typeof body.userId !== 'string' ||
-            !/^[a-f\d]{24}$/i.test(body.userId) ||
+            !/^(?:[1-9]\d{0,18}|[a-f\d]{24})$/i.test(body.userId) ||
             typeof body.sessionId !== 'string' ||
             !/^[a-f\d-]{36}$/i.test(body.sessionId) ||
             typeof body.expiresAt !== 'number' ||

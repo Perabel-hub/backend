@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import type { AuthenticatedRequest } from './auth.guard.js';
 
 export function adminUserIds(value: unknown): string[] {
-  return typeof value === 'string' ? value.split(',').map(id => id.trim().toLowerCase()).filter(id => /^[a-f0-9]{24}$/i.test(id)) : [];
+  return typeof value === 'string' ? value.split(',').map(id => id.trim().toLowerCase()).filter(id => /^(?:[1-9]\d{0,18}|[a-f0-9]{24})$/i.test(id)) : [];
 }
 
 @Injectable()

@@ -25,6 +25,9 @@ test('admin access defaults to denied and only server-configured authenticated u
   for (const value of [undefined, '', '*', 'admin', id]) assert.throws(() => guard(value).canActivate(context(undefined)));
   assert.throws(() => guard(id).canActivate(context(other)));
   assert.equal(guard(` ${id.toUpperCase()},${other} `).canActivate(context(id)), true);
+  const snowflake = '253000000000000001';
+  assert.equal(guard(snowflake).canActivate(context(snowflake)), true);
+  assert.throws(() => guard(id).canActivate(context(snowflake)));
 });
 
 test('guests can list rooms and all other packets are rejected before any handler runs', () => {

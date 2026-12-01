@@ -70,7 +70,7 @@ test("Google 로그인과 MongoDB 토큰 관리 HTTP 통합 테스트", { timeou
     const result = await save("  오목 친구  ");
     assert.equal(result.status, 200);
     assert.deepEqual(result.data, { userId: member.user.id, nickname: "오목 친구" });
-    assert.equal((await users.findById(member.user.id).lean()).nickname, "오목 친구");
+    assert.equal((await users.findOne({ userId: member.user.id }).lean()).nickname, "오목 친구");
     assert.equal((await profile(member.accessToken)).data.nickname, "오목 친구");
     assert.equal((await request("/auth/session", { body: { refreshToken: member.refreshToken } })).data.nickname, "오목 친구");
     assert.equal((await google("nickname-member")).data.user.nickname, "오목 친구");
@@ -78,7 +78,7 @@ test("Google 로그인과 MongoDB 토큰 관리 HTTP 통합 테스트", { timeou
     assert.equal((await request("/auth/profile", { body: { refreshToken: member.refreshToken, nickname: "변경", userId: "another-account" } })).status, 400);
     await logout(member.refreshToken);
     assert.equal((await save("만료된 저장")).status, 401);
-    assert.equal((await users.findById(member.user.id).lean()).nickname, "오목 친구");
+    assert.equal((await users.findOne({ userId: member.user.id }).lean()).nickname, "오목 친구");
   });
   await t.test("비밀번호 API는 제거하고 Google·토큰 API를 명세에 제공한다", async () => {
     const { data } = await request("/openapi.json");
@@ -116,7 +116,7 @@ test("Google 로그인과 MongoDB 토큰 관리 HTTP 통합 테스트", { timeou
     assert.equal((await request("/auth/session", { body: { refreshToken: auth.refreshToken } })).data.userId, auth.user.id);
     assert.equal(googleRequests[0].body.get("client_secret"), "test-secret");
     assert.equal(googleRequests[0].body.get("code_verifier"), "v".repeat(43));
-    assert.equal((await users.findById(auth.user.id).lean()).passwordHash, undefined);
+    assert.equal((await users.findOne({ userId: auth.user.id }).lean()).passwordHash, undefined);
     assert.equal((await accesses.findById(access._id).lean()).tokenHash, undefined);
     for (const model of [sessions, accesses]) assert.ok((await model.collection.indexes()).some(index => index.key.expiresAt === 1 && index.expireAfterSeconds === 0));
   });
@@ -181,11 +181,11 @@ test("Google 로그인과 MongoDB 토큰 관리 HTTP 통합 테스트", { timeou
   });
   await t.test("삭제된 회원과 이전 비밀번호 회원 세션은 접근할 수 없다", async () => {
     const original = await login("deleted-subject");
-    await users.deleteOne({ _id: original.user.id });
+    await users.deleteOne({ userId: original.user.id });
     assert.equal((await profile(original.accessToken)).status, 401);
     assert.equal((await refresh(original.refreshToken)).status, 401);
     const legacy = await login("legacy-subject");
-    await users.updateOne({ _id: legacy.user.id }, { $unset: { googleSubject: 1 } });
+    await users.updateOne({ userId: legacy.user.id }, { $unset: { googleSubject: 1 } });
     assert.equal((await profile(legacy.accessToken)).status, 401);
     assert.equal((await refresh(legacy.refreshToken)).status, 401);
   });

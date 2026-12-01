@@ -11,6 +11,14 @@ import { AccessToken } from "./access-token.schema.js";
 import { isAuthTokenPayload, type AuthTokenPayload } from "./auth-token.js";
 import type { AccessTokenResponseDto, SessionResponseDto, UserResponseDto } from "./dto/auth.dto.js";
 import { adminUserIds } from './admin.guard.js';
+import { isSnowflakeId, nextSnowflakeId } from '../ids/snowflake.js';
+
+// MongoDB _id remains internal. Existing accounts retain their original identity.
+const accountId = (user: UserDocument) => isSnowflakeId(user.userId) ? user.userId : user._id.toString();
+const accountQuery = (id: string) => ({
+  ...(isSnowflakeId(id) ? { userId: id } : { _id: id }),
+  googleSubject: { $type: 'string' },
+});
 
 @Injectable()
 export class AuthService implements OnModuleInit {
@@ -99,16 +107,16 @@ export class AuthService implements OnModuleInit {
 
     // Never link accounts by client input or email; Google subject is the unique identity.
     const account = await this.users
-      .findOneAndUpdate({ googleSubject: subject }, { $setOnInsert: { googleSubject: subject, userId: `google_${randomUUID()}` } }, { upsert: true, returnDocument: "after", runValidators: true })
+      .findOneAndUpdate({ googleSubject: subject }, { $setOnInsert: { googleSubject: subject, userId: nextSnowflakeId() } }, { upsert: true, returnDocument: "after", runValidators: true })
       .exec();
     return this.createSessionResponse(account);
   }
 
   private profile(user: UserDocument): UserResponseDto {
-    return { id: user._id.toString(), userId: user.userId, createdAt: user.createdAt, ...(user.nickname ? { nickname: user.nickname } : {}) };
+    return { id: accountId(user), userId: accountId(user), createdAt: user.createdAt, ...(user.nickname ? { nickname: user.nickname } : {}) };
   }
   async me(userId: string): Promise<UserResponseDto> {
-    const user = await this.users.findOne({ _id: userId, googleSubject: { $type: "string" } }).exec();
+    const user = await this.users.findOne(accountQuery(userId)).exec();
     if (!user) throw new UnauthorizedException("유효하지 않은 로그인입니다.");
     return this.profile(user);
   }
@@ -116,21 +124,24 @@ export class AuthService implements OnModuleInit {
     const payload = await this.verifyToken(refreshToken, "refresh");
     const [session, user] = await Promise.all([
       this.sessions.findOne({ _id: payload.sid, userId: payload.sub, refreshTokenHash: this.hashToken(refreshToken), expiresAt: { $gt: new Date() } }).exec(),
-      this.users.findOne({ _id: payload.sub, googleSubject: { $type: "string" } }).exec(),
+      this.users.findOne(accountQuery(payload.sub)).exec(),
     ]);
     if (!session || !user) throw new UnauthorizedException("유효하지 않거나 만료된 로그인입니다.");
     return { payload, session, user };
   }
   async session(refreshToken: string) {
     const { user } = await this.refreshSession(refreshToken);
-    return { authenticated: true, userId: user._id.toString(), isAdmin: adminUserIds(this.config.get('ADMIN_USER_IDS')).includes(user._id.toString()), ...(user.nickname ? { nickname: user.nickname } : {}) };
+    return { authenticated: true, userId: accountId(user), isAdmin: adminUserIds(this.config.get('ADMIN_USER_IDS')).includes(accountId(user)), ...(user.nickname ? { nickname: user.nickname } : {}) };
   }
   async adminAccounts(userIds: string[]) {
     const [registeredUsers, users] = await Promise.all([
       this.users.countDocuments({ googleSubject: { $type: 'string' } }).exec(),
-      this.users.find({ _id: { $in: userIds.slice(0, 200) } }).select('_id nickname').lean().exec(),
+      this.users.find({ $or: [
+        { userId: { $in: userIds.slice(0, 200).filter(isSnowflakeId) } },
+        { _id: { $in: userIds.slice(0, 200).filter(id => /^[a-f\d]{24}$/i.test(id)) } },
+      ] }).select('_id userId nickname').exec(),
     ]);
-    return { registeredUsers, nicknames: Object.fromEntries(users.map(user => [String(user._id), user.nickname || '닉네임 미설정'])) };
+    return { registeredUsers, nicknames: Object.fromEntries(users.map(user => [accountId(user), user.nickname || '닉네임 미설정'])) };
   }
   async updateProfile(refreshToken: string, value: string) {
     const { user } = await this.refreshSession(refreshToken);
@@ -143,7 +154,7 @@ export class AuthService implements OnModuleInit {
       { returnDocument: "after", runValidators: true },
     ).exec();
     if (!updated) throw new UnauthorizedException("유효하지 않은 로그인입니다.");
-    return { userId: updated._id.toString(), nickname: updated.nickname! };
+    return { userId: accountId(updated), nickname: updated.nickname! };
   }
   async issueAccessToken(refreshToken: string): Promise<AccessTokenResponseDto> {
     const { payload, session } = await this.refreshSession(refreshToken);
@@ -177,7 +188,7 @@ export class AuthService implements OnModuleInit {
         tokenHash: this.hashToken(accessToken),
         expiresAt: { $gt: new Date() },
       }),
-      this.users.exists({ _id: payload.sub, googleSubject: { $type: "string" } }),
+      this.users.exists(accountQuery(payload.sub)),
     ]);
     if (!session || !token || !user) throw new UnauthorizedException("유효하지 않거나 만료된 로그인입니다.");
     return {
@@ -212,7 +223,7 @@ export class AuthService implements OnModuleInit {
     const issuedAt = Math.floor(Date.now() / 1000);
     const expiresAt = issuedAt + REFRESH_TOKEN_TTL_SECONDS;
     const refreshToken = await this.jwt.signAsync(
-      { sub: user._id.toString(), sid: sessionId, jti: randomUUID(), type: "refresh", iat: issuedAt },
+      { sub: accountId(user), sid: sessionId, jti: randomUUID(), type: "refresh", iat: issuedAt },
       {
         secret: this.config.getOrThrow<string>("REFRESH_JWT_SECRET"),
         algorithm: "HS256",
@@ -223,7 +234,7 @@ export class AuthService implements OnModuleInit {
     );
     await this.sessions.create({
       _id: sessionId,
-      userId: user._id.toString(),
+      userId: accountId(user),
       refreshTokenHash: this.hashToken(refreshToken),
       expiresAt: new Date(expiresAt * 1000),
     });

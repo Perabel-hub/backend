@@ -14,7 +14,7 @@ export function isAuthTokenPayload(value: unknown, type: AuthTokenPayload["type"
   return (
     payload.type === type &&
     typeof payload.sub === "string" &&
-    /^[a-f\d]{24}$/i.test(payload.sub) &&
+    /^(?:[1-9]\d{0,18}|[a-f\d]{24})$/i.test(payload.sub) &&
     typeof payload.sid === "string" &&
     UUID_PATTERN.test(payload.sid) &&
     typeof payload.jti === "string" &&

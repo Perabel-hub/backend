@@ -8,6 +8,15 @@ const valid = {
   REFRESH_JWT_SECRET: "test-refresh-secret-at-least-32-characters",
 };
 
+test('Snowflake workers and administrator IDs are validated before startup', () => {
+  for (const SNOWFLAKE_WORKER_ID of ['-1', '1024', '0.5', 'abc', '']) {
+    assert.throws(() => validateEnvironment({ ...valid, SNOWFLAKE_WORKER_ID }), /SNOWFLAKE_WORKER_ID/);
+  }
+  for (const SNOWFLAKE_WORKER_ID of ['0', '1023']) {
+    assert.doesNotThrow(() => validateEnvironment({ ...valid, SNOWFLAKE_WORKER_ID, ADMIN_USER_IDS: '253000000000000001' }));
+  }
+});
+
 test("설정이 없거나 잘못되면 시작 전에 실패한다", () => {
   assert.throws(() => validateEnvironment({}), /MONGODB_URI/);
   assert.throws(() => validateEnvironment({ ...valid, MONGODB_URI: "https://example.com" }), /MONGODB_URI/);
