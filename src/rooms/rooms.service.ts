@@ -355,7 +355,7 @@ export class RoomsService {
     capacity(room: GameRoom) {
         return Math.min(room.gameType === 'poker' ? 7 : 2, room.maxPlayer);
     }
-    changeRole(roomCode: string, actor: string, role: unknown, target: unknown = actor) {
+    changeRole(roomCode: string, actor: string, role: unknown, target: unknown = actor, seat?: unknown) {
         const room = this.member(roomCode, actor);
         if (typeof target !== 'string' ||
             !this.members(room).includes(target) ||
@@ -366,11 +366,19 @@ export class RoomsService {
             throw new Error('역할은 대기방에서 변경할 수 있어요.');
         if (role !== 'player' && role !== 'spectator')
             throw new Error('잘못된 역할이에요.');
+        if (seat !== undefined) {
+            if (role !== 'player' || room.gameType !== 'gomoku' || (seat !== 1 && seat !== 2) || room.players.includes(playerId))
+                throw new Error('참가할 빈자리를 선택해 주세요.');
+            syncGomokuSeats(room);
+            if (room.gomokuSeats![seat - 1])
+                throw new Error('이미 다른 참가자가 선택한 자리예요.');
+        }
         if (role === 'player' && !room.players.includes(playerId)) {
             if (room.players.length >= this.capacity(room))
                 throw new Error('참가 자리가 가득 찼어요.');
             room.spectatorIds = room.spectatorIds.filter((id) => id !== playerId);
             room.players.push(playerId);
+            if (seat === 1 || seat === 2) room.gomokuSeats![seat - 1] = playerId;
         }
         else if (role === 'spectator' && room.players.includes(playerId)) {
             room.players = room.players.filter((id) => id !== playerId);

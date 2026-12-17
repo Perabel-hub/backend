@@ -599,9 +599,10 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
     @MessageBody()
     data: {
         role?: unknown;
+        seat?: unknown;
         playerId?: unknown;
     }) {
-        return this.action(client, (code) => this.roomsService.changeRole(code, client.id, data?.role, data?.playerId ?? client.id), true);
+        return this.action(client, (code) => this.roomsService.changeRole(code, client.id, data?.role, data?.playerId ?? client.id, data?.seat), true);
     }
     @SubscribeMessage('room:seat')
     seat(

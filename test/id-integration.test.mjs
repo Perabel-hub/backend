@@ -39,17 +39,38 @@ test('worker configuration fails closed and socket authentication accepts Snowfl
   assert.equal((await verifier.verify('header.payload.signature')).userId, identity.userId);
 });
 
-test('new room IDs and server chat IDs share the Snowflake generator across services', () => {
+function roomsService() {
   const emptyEngine = class {};
   const { RoomsService } = load('../src/rooms/rooms.service.ts', {
     '../ids/snowflake.js': ids,
-    '../games/gomoku/gomoku-seats.js': { syncGomokuSeats() {} },
+    '../games/gomoku/gomoku-seats.js': load('../src/games/gomoku/gomoku-seats.ts'),
     '../games/gomoku/gomoku.engine.js': { GomokuEngine: emptyEngine },
     '../games/poker/poker.engine.js': { PokerEngine: emptyEngine },
     '../games/board/board.engine.js': { BoardEngine: emptyEngine },
     '../games/catalog.js': { isGameType: value => value === 'gomoku' },
   });
-  const a = new RoomsService(), b = new RoomsService();
+  return new RoomsService();
+}
+
+test("spectator joins the selected empty seat without displacing another player", () => {
+  const service = roomsService();
+  const room = service.create("seats", "a", 4, "gomoku");
+  const code = room.roomCode;
+  service.join(code, "b");
+  service.changeRole(code, "a", "spectator", "b");
+  service.changeRole(code, "a", "spectator");
+  assert.throws(() => service.changeRole(code, "b", "player", "a", 1));
+  assert.throws(() => service.changeRole(code, "b", "player", "b", 3));
+  service.changeRole(code, "b", "player", "b", 2);
+  assert.deepEqual([...room.gomokuSeats], [null, "b"]);
+  assert.throws(() => service.changeRole(code, "a", "player", "a", 2));
+  assert.deepEqual([...room.spectatorIds], ["a"]);
+  service.changeRole(code, "a", "player", "a", 1);
+  assert.deepEqual([...room.players], ["a", "b"]);
+});
+
+test('new room IDs and server chat IDs share the Snowflake generator across services', () => {
+  const a = roomsService(), b = roomsService();
   const room = a.create('first', 'host', 2, 'gomoku');
   const other = b.create('second', 'host', 2, 'gomoku');
   const message = a.chat(room.roomCode, 'host', 'hello', 'request-1').message;
