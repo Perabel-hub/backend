@@ -35,10 +35,18 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
         if (entry.deadline <= Date.now() ||
             !current?.disconnected?.[entry.playerId])
             return null;
+        this.roomsService.assertJoinAllowed(entry.roomCode, key);
         await client.join(entry.roomCode);
         if (!client.connected)
             return null;
-        const room = this.roomsService.resume(entry.roomCode, entry.playerId, client.id);
+        let room: GameRoom;
+        try {
+            this.roomsService.assertJoinAllowed(entry.roomCode, key);
+            room = this.roomsService.resume(entry.roomCode, entry.playerId, client.id);
+        } catch (error) {
+            await client.leave(entry.roomCode);
+            throw error;
+        }
         clearTimeout(entry.timer);
         this.recoveries.delete(key);
         client.data.roomCode = room.roomCode;
@@ -299,6 +307,7 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
         client.data.roomOperation = true;
         let joined = false;
         try {
+            this.roomsService.assertJoinAllowed(roomCode, client.data.userId as string);
             if (this.roomsService.findOne(roomCode)?.hasPassword &&
                 Date.now() - (client.data.lastJoinAt ?? 0) < 500)
                 throw new Error('잠시 후 다시 입장해 주세요.');
@@ -310,7 +319,7 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
                 throw new Error('진행 중인 대국에 먼저 복귀해 주세요.');
             const recovered = await this.recover(client);
             const room = recovered ??
-                this.roomsService.join(roomCode, client.id, data?.password);
+                this.roomsService.join(roomCode, client.id, data?.password, client.data.userId as string);
             joined = true;
             await client.leave('lobby');
             await client.join(room.roomCode);
@@ -636,10 +645,11 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
         try {
             const room = this.roomsService.hostTarget(client.data.roomCode as string, client.id, data?.playerId);
             const target = this.server.sockets.sockets.get(data.playerId as string);
-            if (!target || target.data.roomOperation)
+            if (!target || target.data.roomCode !== room.roomCode || target.data.roomOperation)
                 throw new Error('지금은 내보낼 수 없어요.');
             target.data.roomOperation = true;
             try {
+                this.roomsService.blockKickedAccount(room.roomCode, client.id, target.id, target.data.userId as string);
                 await this.leaveCurrentRoom(target);
                 target.emit('room:kicked', { roomCode: room.roomCode });
             }

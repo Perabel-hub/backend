@@ -92,6 +92,20 @@ export class RoomsService {
         this.assertConnected(room);
         return this.gomokuEngine.undo(room, actor, data);
     }
+    // Account IDs, not socket IDs; never included in room views or worker snapshots.
+    private readonly kickedAccounts = new Map<string, Set<string>>();
+    assertJoinAllowed(roomCode: string, accountId: string) {
+        if (this.kickedAccounts.get(roomCode)?.has(accountId))
+            throw new Error('이 방에서 강퇴되어 다시 입장할 수 없습니다.');
+    }
+    blockKickedAccount(roomCode: string, actor: string, target: string, accountId: string) {
+        this.hostTarget(roomCode, actor, target);
+        if (typeof accountId !== 'string' || !accountId)
+            throw new Error('참가자의 계정을 확인할 수 없습니다.');
+        const blocked = this.kickedAccounts.get(roomCode) ?? new Set<string>();
+        blocked.add(accountId);
+        this.kickedAccounts.set(roomCode, blocked);
+    }
     private readonly passwords = new Map<string, {
         salt: string;
         hash: Buffer;
@@ -479,7 +493,8 @@ export class RoomsService {
     findOne(roomCode: string): GameRoom | undefined {
         return this.rooms.get(roomCode);
     }
-    join(roomCode: string, playerId: string, password?: unknown): GameRoom {
+    join(roomCode: string, playerId: string, password?: unknown, accountId = playerId): GameRoom {
+        this.assertJoinAllowed(roomCode, accountId);
         const room = this.rooms.get(roomCode);
         if (!room) {
             throw new Error('Room not found');
@@ -519,6 +534,7 @@ export class RoomsService {
         room.readyPlayerIds = room.readyPlayerIds.filter((id) => id !== playerId);
         if (this.members(room).length === 0) {
             this.passwords.delete(roomCode);
+            this.kickedAccounts.delete(roomCode);
             this.pausedAt.delete(roomCode);
             this.rooms.delete(roomCode);
             return null;

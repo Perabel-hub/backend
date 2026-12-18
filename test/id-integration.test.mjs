@@ -12,7 +12,7 @@ function load(file, dependencies = {}) {
   vm.runInNewContext(ts.transpileModule(readFileSync(new URL(file, import.meta.url), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, experimentalDecorators: true },
   }).outputText, {
-    exports, process, Date, Buffer, structuredClone, AbortSignal, URL, URLSearchParams,
+    exports, process, Date, Error, Buffer, structuredClone, AbortSignal, URL, URLSearchParams, setTimeout, clearTimeout,
     fetch: async url => Response.json(String(url).includes('/token') ? { access_token: 'google-token' } : { sub: 'google-subject', email_verified: true }),
     require(name) {
       if (name in dependencies) return dependencies[name];
@@ -40,7 +40,7 @@ test('worker configuration fails closed and socket authentication accepts Snowfl
 });
 
 function roomsService() {
-  const emptyEngine = class {};
+  const emptyEngine = class { leave() {} view() { return {}; } };
   const { RoomsService } = load('../src/rooms/rooms.service.ts', {
     '../ids/snowflake.js': ids,
     '../games/gomoku/gomoku-seats.js': load('../src/games/gomoku/gomoku-seats.ts'),
@@ -51,6 +51,66 @@ function roomsService() {
   });
   return new RoomsService();
 }
+
+test('kicked accounts cannot rejoin by room link or a new socket, even with the correct password', async () => {
+  const service = roomsService();
+  const ws = Object.fromEntries(['ConnectedSocket','MessageBody','SubscribeMessage','WebSocketGateway','WebSocketServer'].map(name => [name, decorator]));
+  const { RoomsGateway } = load('../src/rooms/rooms.gateway.ts', {
+    '@nestjs/websockets': ws,
+    './guest-access.js': { allowGuestPacket() {} },
+    '../auth/backend-token-verifier.js': { BackendTokenVerifier: class {} },
+    '../logging/communication-logger.service.js': { CommunicationLogger: class {} },
+    './rooms.service.js': { RoomsService: class {} },
+  });
+  const gateway = new RoomsGateway(service, {}, {});
+  const events = [], sockets = new Map();
+  gateway.server = { sockets: { sockets }, to: () => ({ emit() {} }) };
+  function socket(id, userId, roomCode) {
+    const value = { id, connected: true, data: { userId, roomCode },
+      join: async () => {}, leave: async () => {},
+      emit: (event, data) => events.push({ event, data }) };
+    sockets.set(id, value);
+    return value;
+  }
+  const room = service.create('private', 'host', 6, 'gomoku', { password: 'secret' });
+  const code = room.roomCode;
+  const host = socket('host', 'host-account', code);
+  const target = socket('old', 'blocked-account', code);
+  service.join(code, target.id, 'secret', target.data.userId);
+  const watcher = socket('watcher', 'watcher-account', code);
+  service.join(code, watcher.id, 'secret', watcher.data.userId);
+  assert.equal((await gateway.kick(watcher, { playerId: target.id })).success, false);
+  assert.equal((await gateway.kick(host, { playerId: target.id })).success, true);
+  assert.equal(service.members(room).includes(target.id), false);
+  assert.equal(events.at(-1).event, 'room:kicked');
+  assert.equal((await gateway.join(target, { roomCode: code, password: 'secret' })).success, false);
+  const fresh = socket('new', 'blocked-account');
+  const denied = await gateway.join(fresh, { roomCode: code, password: 'secret' });
+  assert.equal(denied.success, false);
+  assert.match(denied.message, /강퇴/);
+  assert.equal(service.members(room).includes(fresh.id), false);
+  // A stale recovery reservation cannot bypass the account-level ban.
+  room.disconnected[target.id] = Date.now()+60000;
+  gateway.recoveries.set(fresh.data.userId, { roomCode: code, playerId: target.id, deadline: Date.now()+60000 });
+  assert.equal((await gateway.recoverRoom(fresh)).success, false);
+  gateway.recoveries.delete(fresh.data.userId);
+  delete room.disconnected[target.id];
+  assert.equal(JSON.stringify(service.view(room, undefined, true)).includes('blocked-account'), false);
+  // Changing the password cannot remove a room ban.
+  service.configureRoom(code, host.id, { name: room.name, maxPlayers: room.maxPlayer, password: "" });
+  assert.throws(() => service.join(code, "new-public", "", fresh.data.userId), /강퇴/);
+  // Room-scoped ban persists when the host changes, but not in another room.
+  service.transferHost(code, host.id, watcher.id);
+  assert.throws(() => service.join(code, 'fresh-2', 'secret', fresh.data.userId), /강퇴/);
+  const other = service.create('other', 'other-host', 6, 'gomoku');
+  assert.equal((await gateway.join(fresh, { roomCode: other.roomCode })).success, true);
+  // A normal departure remains reversible.
+  await gateway.leave(fresh);
+  assert.equal((await gateway.join(fresh, { roomCode: other.roomCode })).success, true);
+  // Closing the room releases the private block list.
+  service.leave(code, host.id); service.leave(code, watcher.id);
+  assert.doesNotThrow(() => service.assertJoinAllowed(code, fresh.data.userId));
+});
 
 test("spectator joins the selected empty seat without displacing another player", () => {
   const service = roomsService();
