@@ -18,7 +18,7 @@ import { isSnowflakeId, nextSnowflakeId } from '../ids/snowflake.js';
 const accountId = (user: UserDocument) => isSnowflakeId(user.userId) ? user.userId : user._id.toString();
 const accountQuery = (id: string) => ({
   ...(isSnowflakeId(id) ? { userId: id } : { _id: id }),
-  googleSubject: { $type: 'string' },
+  googleSubject: { $type: 'string' as const },
 });
 
 @Injectable()
