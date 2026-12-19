@@ -28,7 +28,7 @@ export class ProfileStorage {
 
   url(key?: string): string {
     if (!key || !profileObjectPattern.test(key)) return "";
-    const base = (this.config.get<string>("PROFILE_IMAGE_BASE_URL") || "https://api.perabel.xyz").replace(/\/$/, "");
+    const base = (this.config.get<string>("PROFILE_IMAGE_BASE_URL") || "https://api.perabel.net").replace(/\/$/, "");
     return base + "/" + key;
   }
 

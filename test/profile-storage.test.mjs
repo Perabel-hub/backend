@@ -3,7 +3,7 @@ import { test } from "node:test";
 import sharp from "sharp";
 import { ProfileStorage, normalizeProfilePhoto } from "../dist/auth/profile-storage.js";
 
-const config = { get: key => ({ GCS_PROFILE_BUCKET: "test-private-profile-bucket", PROFILE_IMAGE_BASE_URL: "https://cdn.perabel.xyz" }[key]) };
+const config = { get: key => ({ GCS_PROFILE_BUCKET: "test-private-profile-bucket", PROFILE_IMAGE_BASE_URL: "https://cdn.perabel.net" }[key]) };
 const userId = "123456789012345678";
 const png = async () => `data:image/png;base64,${(await sharp({ create: { width: 320, height: 180, channels: 3, background: "#293d35" } }).png().toBuffer()).toString("base64")}`;
 
@@ -30,7 +30,7 @@ test("private GCS images use VM credentials and unique account-bound keys", asyn
   const storage = new ProfileStorage(config);
   const key = await storage.upload(userId, await png());
   assert.match(key, new RegExp(`^profiles/${userId}/[a-f0-9-]+\\.webp$`));
-  assert.equal(storage.url(key), "https://cdn.perabel.xyz/" + key);
+  assert.equal(storage.url(key), "https://cdn.perabel.net/" + key);
   const upload = requests[1];
   const request = new URL(upload.url);
   assert.equal(request.searchParams.get("name"), key);

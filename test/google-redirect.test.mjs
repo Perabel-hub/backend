@@ -5,7 +5,7 @@ import { AuthService } from '../dist/auth/auth.service.js';
 import { GoogleStartDto, GoogleCodeDto } from '../dist/auth/dto/auth.dto.js';
 import { validate } from 'class-validator';
 
-const production = 'https://front.example.test/api/auth/callback';
+const production = 'https://front.perabel.net/api/auth/callback';
 function service(extra = {}) {
   const config = { GOOGLE_CLIENT_ID: 'test-client', GOOGLE_CLIENT_SECRET: 'test-secret', GOOGLE_REDIRECT_URI: production, ...extra };
   return new AuthService(null, null, null, null, { get: key => config[key] });
@@ -18,7 +18,7 @@ test('Google callback selection keeps production default and accepts only allowe
     assert.equal(new URL(flow.url).searchParams.get('redirect_uri'), uri);
     assert.match(flow.state, /^[A-Za-z0-9_-]{43}$/);
   }
-  for (const uri of ['https://evil.example/api/auth/callback', 'http://localhost.evil.example:3000/api/auth/callback', 'http://localhost:3000/other', 'http://localhost:4000/api/auth/callback', '//evil.example']) assert.throws(() => auth.start(uri), /not allowed/);
+  for (const uri of ['https://front.perabel.xyz/api/auth/callback', 'https://evil.example/api/auth/callback', 'http://localhost.evil.example:3000/api/auth/callback', 'http://localhost:3000/other', 'http://localhost:4000/api/auth/callback', '//evil.example']) assert.throws(() => auth.start(uri), /not allowed/);
   const custom = 'http://localhost:4000/api/auth/callback';
   assert.equal(new URL(service({ GOOGLE_REDIRECT_URIS: custom }).start(custom).url).searchParams.get('redirect_uri'), custom);
 });

@@ -33,9 +33,9 @@ docker compose logs -f backend gomoku-server
 
 MongoDB는 위 Compose에 포함되어 있지 않습니다. `.env`의 `MONGODB_URI`에는 backend 컨테이너에서 접근 가능한 MongoDB 주소를 넣습니다. `127.0.0.1`은 컨테이너 자신입니다.
 
-중앙 서버는 컨테이너 3001 포트를 사용합니다. 기존 프록시 호환용으로 호스트 3002도 같은 중앙 서버에 연결됩니다. 새 프록시 설정에서는 `api.perabel.xyz`, `game.perabel.xyz` 모두 중앙 서버 3001로 전달합니다. 별도의 공개 게임 서버 포트는 없습니다.
+중앙 서버는 컨테이너 3001 포트를 사용합니다. 기존 프록시 호환용으로 호스트 3002도 같은 중앙 서버에 연결됩니다. 새 프록시 설정에서는 `api.perabel.net`, `game.perabel.net` 모두 중앙 서버 3001로 전달합니다. 별도의 공개 게임 서버 포트는 없습니다.
 
-`NEXT_PUBLIC_PERABEL_SERVER_URL`은 이름을 유지하지만 실제 대상은 중앙 backend입니다. 개발 기본값은 `http://localhost:3001`이며 운영의 기존 `https://game.perabel.xyz`도 사용할 수 있습니다. `AUTH_API_URL`은 기존대로 중앙 인증 API를 가리킵니다. 프론트의 방 이동·채팅·착수 이벤트 규격은 유지합니다.
+`NEXT_PUBLIC_PERABEL_SERVER_URL`은 이름을 유지하지만 실제 대상은 중앙 backend입니다. 개발 기본값은 `http://localhost:3001`이며 운영의 기존 `https://game.perabel.net`도 사용할 수 있습니다. `AUTH_API_URL`은 기존대로 중앙 인증 API를 가리킵니다. 프론트의 방 이동·채팅·착수 이벤트 규격은 유지합니다.
 
 ## 로컬에서 개별 실행
 

@@ -10,7 +10,7 @@ import { allowGuestPacket } from './guest-access.js';
     cors: {
         origin: (origin, callback) => {
             const allowed = (process.env.FRONTEND_ORIGINS ||
-                'http://localhost:3000,http://127.0.0.1:3000,https://front.perabel.xyz')
+                'http://localhost:3000,http://127.0.0.1:3000,https://front.perabel.net')
                 .split(',')
                 .map((item) => item.trim());
             callback(null, !origin || allowed.includes(origin));
