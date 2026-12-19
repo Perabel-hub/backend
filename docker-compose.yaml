@@ -38,6 +38,7 @@ services:
       NATS_SERVERS: nats://nats:4222
       NATS_TOKEN: ${NATS_TOKEN:?Set NATS_TOKEN}
       FRONTEND_ORIGINS: ${FRONTEND_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000,https://front.perabel.net}
+      GCS_PROFILE_BUCKET: ${GCS_PROFILE_BUCKET:-perabel-profile-images}
     depends_on: [nats]
     init: true
     restart: unless-stopped
