@@ -23,6 +23,7 @@ export class UserResponseDto {
   @ApiProperty() id!: string;
   @ApiProperty() userId!: string;
   @ApiProperty({ required: false }) nickname?: string;
+  @ApiProperty({ required: false }) photo?: string;
   @ApiProperty({ type: String, format: "date-time" }) createdAt!: Date;
 }
 export class RefreshTokenDto {
@@ -40,6 +41,11 @@ export class UpdateProfileDto extends RefreshTokenDto {
   @Matches(/\S/u)
   @Matches(/^[^\u0000-\u001f\u007f]+$/u)
   nickname!: string;
+  @ApiProperty({ required: false, maxLength: 80000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(80000)
+  photo?: string;
 }
 export class SessionResponseDto {
   @ApiProperty() refreshToken!: string;

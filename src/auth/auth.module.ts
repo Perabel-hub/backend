@@ -12,6 +12,9 @@ import { AccessToken, AccessTokenSchema } from "./access-token.schema.js";
 import { AuthSession, AuthSessionSchema } from "./auth-session.schema.js";
 import { ACCESS_TOKEN_TTL_SECONDS, JWT_AUDIENCE, JWT_ISSUER } from "#src/constants.js";
 
+import { ProfileStorage } from "./profile-storage.js";
+import { ProfileImageController } from "./profile-image.controller.js";
+
 @Module({
   imports: [
     MongooseModule.forFeature([
@@ -43,8 +46,8 @@ import { ACCESS_TOKEN_TTL_SECONDS, JWT_AUDIENCE, JWT_ISSUER } from "#src/constan
     }),
     ThrottlerModule.forRoot([{ ttl: 60000, limit: 10 }]),
   ],
-  controllers: [AuthController],
-  providers: [AuthService, AccessTokenGuard, AdminGuard, ThrottlerGuard],
+  controllers: [AuthController, ProfileImageController],
+  providers: [ProfileStorage, AuthService, AccessTokenGuard, AdminGuard, ThrottlerGuard],
   exports: [AuthService, AccessTokenGuard, AdminGuard, JwtModule],
 })
 export class AuthModule {}

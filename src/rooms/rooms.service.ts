@@ -303,7 +303,7 @@ export class RoomsService {
         this.assertConnected(room);
         return this.engine.action(room, actor, data);
     }
-    updateMemberProfile(roomCode: string, actor: string, value: unknown) {
+    updateMemberProfile(roomCode: string, actor: string, value: unknown, trusted = false) {
         const room = this.member(roomCode, actor);
         const profile = value as {
             name?: unknown;
@@ -316,7 +316,7 @@ export class RoomsService {
             [...profile.name].some(char => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127) ||
             typeof profile.photo !== 'string' ||
             profile.photo.length > 120000 ||
-            (profile.photo !== '' &&
+            (!trusted && profile.photo !== '' &&
                 !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(profile.photo)))
             throw new Error('표시 이름과 프로필 사진을 확인해 주세요.');
         room.memberProfiles ??= {};

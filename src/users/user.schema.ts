@@ -11,6 +11,9 @@ export class User {
   @Prop({ type: String, trim: true, minlength: 1, maxlength: 16 })
   nickname?: string;
 
+  @Prop({ type: String })
+  profileImageKey?: string;
+
   @Prop({ type: String, select: false })
   googleSubject?: string;
 

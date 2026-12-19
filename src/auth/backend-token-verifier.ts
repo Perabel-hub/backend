@@ -10,6 +10,7 @@ export type BackendIdentity = {
 @Injectable()
 export class BackendTokenVerifier {
     constructor(private readonly auth: AuthService) { }
+    profile(userId: string) { return this.auth.me(userId); }
     private readonly cache = new Map<string, {
         identity: BackendIdentity;
         until: number;

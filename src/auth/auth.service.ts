@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, UnauthorizedException, ServiceUnavailableException, type OnModuleInit } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, UnauthorizedException, ServiceUnavailableException, type OnModuleInit } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { JwtService } from "@nestjs/jwt";
 import { InjectModel } from "@nestjs/mongoose";
@@ -10,6 +10,7 @@ import { AuthSession } from "./auth-session.schema.js";
 import { AccessToken } from "./access-token.schema.js";
 import { isAuthTokenPayload, type AuthTokenPayload } from "./auth-token.js";
 import type { AccessTokenResponseDto, SessionResponseDto, UserResponseDto } from "./dto/auth.dto.js";
+import { ProfileStorage } from "./profile-storage.js";
 import { adminUserIds } from './admin.guard.js';
 import { isSnowflakeId, nextSnowflakeId } from '../ids/snowflake.js';
 
@@ -28,6 +29,7 @@ export class AuthService implements OnModuleInit {
     @InjectModel(AccessToken.name) private readonly accessTokens: Model<AccessToken>,
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
+    private readonly storage: ProfileStorage,
   ) {}
   async onModuleInit() {
     await Promise.all([this.users.init(), this.sessions.init(), this.accessTokens.init()]);
@@ -113,7 +115,7 @@ export class AuthService implements OnModuleInit {
   }
 
   private profile(user: UserDocument): UserResponseDto {
-    return { id: accountId(user), userId: accountId(user), createdAt: user.createdAt, ...(user.nickname ? { nickname: user.nickname } : {}) };
+    return { id: accountId(user), userId: accountId(user), createdAt: user.createdAt, ...(user.nickname ? { nickname: user.nickname } : {}), ...(user.profileImageKey ? { photo: this.storage.url(user.profileImageKey) } : {}) };
   }
   async me(userId: string): Promise<UserResponseDto> {
     const user = await this.users.findOne(accountQuery(userId)).exec();
@@ -131,7 +133,7 @@ export class AuthService implements OnModuleInit {
   }
   async session(refreshToken: string) {
     const { user } = await this.refreshSession(refreshToken);
-    return { authenticated: true, userId: accountId(user), isAdmin: adminUserIds(this.config.get('ADMIN_USER_IDS')).includes(accountId(user)), ...(user.nickname ? { nickname: user.nickname } : {}) };
+    return { authenticated: true, userId: accountId(user), isAdmin: adminUserIds(this.config.get('ADMIN_USER_IDS')).includes(accountId(user)), ...(user.nickname ? { nickname: user.nickname } : {}), ...(user.profileImageKey ? { photo: this.storage.url(user.profileImageKey) } : {}) };
   }
   async adminAccounts(userIds: string[]) {
     const [registeredUsers, users] = await Promise.all([
@@ -143,18 +145,26 @@ export class AuthService implements OnModuleInit {
     ]);
     return { registeredUsers, nicknames: Object.fromEntries(users.map(user => [accountId(user), user.nickname || '닉네임 미설정'])) };
   }
-  async updateProfile(refreshToken: string, value: string) {
+  async updateProfile(refreshToken: string, value: string, photo?: string) {
     const { user } = await this.refreshSession(refreshToken);
     const nickname = typeof value === "string" ? value.trim().normalize("NFC") : "";
     if (!nickname || nickname.length > 16 || /[\u0000-\u001f\u007f]/u.test(nickname))
       throw new BadRequestException("닉네임은 제어 문자를 제외한 1~16자로 입력해 주세요.");
+    if (photo !== undefined && typeof photo !== "string") throw new BadRequestException("Invalid profile photo");
+    const oldKey = user.profileImageKey;
+    const key = photo ? await this.storage.upload(accountId(user), photo) : undefined;
     const updated = await this.users.findOneAndUpdate(
-      { _id: user._id, googleSubject: { $type: "string" } },
-      { $set: { nickname } },
+      { _id: user._id, googleSubject: { $type: "string" }, ...(photo !== undefined ? { profileImageKey: oldKey ?? null } : {}) },
+      { $set: { nickname, ...(key ? { profileImageKey: key } : {}) }, ...(photo === "" ? { $unset: { profileImageKey: "" } } : {}) },
       { returnDocument: "after", runValidators: true },
     ).exec();
+    if (!updated && photo !== undefined) {
+      await this.storage.remove(key);
+      throw new ConflictException("프로필이 변경되었어요. 다시 시도해 주세요.");
+    }
     if (!updated) throw new UnauthorizedException("유효하지 않은 로그인입니다.");
-    return { userId: accountId(updated), nickname: updated.nickname! };
+    if (photo !== undefined && oldKey) await this.storage.remove(oldKey);
+    return { userId: accountId(updated), nickname: updated.nickname!, ...(photo !== undefined || updated.profileImageKey ? { photo: this.storage.url(updated.profileImageKey) } : {}) };
   }
   async issueAccessToken(refreshToken: string): Promise<AccessTokenResponseDto> {
     const { payload, session } = await this.refreshSession(refreshToken);

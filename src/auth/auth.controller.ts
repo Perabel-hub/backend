@@ -46,7 +46,7 @@ export class AuthController {
   @Throttle({ default: { limit: 20, ttl: 60000 } })
   @ApiOperation({ summary: "로그인 계정의 닉네임을 MongoDB에 저장" })
   updateProfile(@Body() dto: UpdateProfileDto) {
-    return this.auth.updateProfile(dto.refreshToken, dto.nickname);
+    return this.auth.updateProfile(dto.refreshToken, dto.nickname, dto.photo);
   }
   @Header("Cache-Control", "no-store")
   @Post("logout")

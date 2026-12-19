@@ -345,7 +345,7 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
         }
     }
     @SubscribeMessage('room:profile')
-    updateProfile(
+    async updateProfile(
     @ConnectedSocket()
     client: Socket, 
     @MessageBody()
@@ -353,7 +353,10 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
         profile?: unknown;
     }) {
         try {
-            const room = this.roomsService.updateMemberProfile(client.data.roomCode, client.id, data?.profile);
+            const roomCode = client.data.roomCode;
+            const account = await this.auth.profile(client.data.userId);
+            if (!client.connected || roomCode !== client.data.roomCode) throw new Error("Room changed");
+            const room = this.roomsService.updateMemberProfile(roomCode, client.id, { name: account.nickname || "나", photo: account.photo || "" }, true);
             this.broadcastRoom(room);
             return { success: true };
         }
