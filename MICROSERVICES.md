@@ -31,7 +31,7 @@ docker compose ps
 docker compose logs -f backend gomoku-server
 ```
 
-MongoDB는 위 Compose에 포함되어 있지 않습니다. `.env`의 `MONGODB_URI`에는 backend 컨테이너에서 접근 가능한 MongoDB 주소를 넣습니다. `127.0.0.1`은 컨테이너 자신입니다.
+MongoDB는 위 Compose에 포함되어 있지 않습니다. `.env`의 `MONGODB_URI`에는 backend 컨테이너에서 접근 가능한 MongoDB 주소를 넣습니다. `127.0.0.1`은 컨테이너 자신입니다. 앱 데이터베이스는 `MONGODB_DB_NAME`(기본값 `perabel`)으로 명시적으로 선택합니다. 기존 `test` 데이터는 자동 이전되지 않으므로 운영 전환 전에 백업하고 필요한 컬렉션을 별도로 이전해야 합니다.
 
 중앙 서버는 컨테이너 3001 포트를 사용합니다. 기존 프록시 호환용으로 호스트 3002도 같은 중앙 서버에 연결됩니다. 새 프록시 설정에서는 `api.perabel.net`, `game.perabel.net` 모두 중앙 서버 3001로 전달합니다. 별도의 공개 게임 서버 포트는 없습니다.
 

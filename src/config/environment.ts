@@ -1,5 +1,6 @@
 export function validateEnvironment(config: Record<string, unknown>) {
   const uri = config.MONGODB_URI;
+  const dbName = config.MONGODB_DB_NAME ?? "perabel";
   const accessSecret = config.ACCESS_JWT_SECRET;
   const refreshSecret = config.REFRESH_JWT_SECRET;
   const port = Number(config.PORT ?? 3000);
@@ -11,6 +12,9 @@ export function validateEnvironment(config: Record<string, unknown>) {
 
   if (typeof uri !== "string" || !(uri.startsWith("mongodb://") || uri.startsWith("mongodb+srv://"))) {
     throw new Error("MONGODB_URI에 MongoDB 연결 주소를 설정하세요.");
+  }
+  if (typeof dbName !== "string" || !/^[a-zA-Z0-9_-]{1,63}$/.test(dbName)) {
+    throw new Error("MONGODB_DB_NAME에 올바른 데이터베이스 이름을 설정하세요.");
   }
   for (const [name, secret] of [
     ["ACCESS_JWT_SECRET", accessSecret],
@@ -35,5 +39,5 @@ export function validateEnvironment(config: Record<string, unknown>) {
     throw new Error('ADMIN_USER_IDS에는 관리자 회원 ID를 쉼표로 구분해 입력하세요.');
   }
 
-  return { ...config, PORT: port, TRUST_PROXY_HOPS: proxyHops, MONGODB_URI: uri, ACCESS_JWT_SECRET: accessSecret, REFRESH_JWT_SECRET: refreshSecret };
+  return { ...config, PORT: port, TRUST_PROXY_HOPS: proxyHops, MONGODB_URI: uri, MONGODB_DB_NAME: dbName, ACCESS_JWT_SECRET: accessSecret, REFRESH_JWT_SECRET: refreshSecret };
 }

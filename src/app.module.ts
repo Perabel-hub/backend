@@ -13,6 +13,7 @@ import { TossModule } from "./toss/toss.module.js";
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
         uri: config.getOrThrow<string>("MONGODB_URI"),
+        dbName: config.getOrThrow<string>("MONGODB_DB_NAME"),
         serverSelectionTimeoutMS: 5000,
         retryAttempts: 1,
         autoIndex: true,

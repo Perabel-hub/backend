@@ -8,6 +8,16 @@ const valid = {
   REFRESH_JWT_SECRET: "test-refresh-secret-at-least-32-characters",
 };
 
+test("MongoDB selects perabel by default, independently of the connection URI", () => {
+  for (const MONGODB_URI of ["mongodb://127.0.0.1:27017/", "mongodb://127.0.0.1:27017/test", "mongodb+srv://example.invalid/?retryWrites=true"]) {
+    assert.equal(validateEnvironment({ ...valid, MONGODB_URI }).MONGODB_DB_NAME, "perabel");
+  }
+  assert.equal(validateEnvironment({ ...valid, MONGODB_DB_NAME: "perabel_auth_test" }).MONGODB_DB_NAME, "perabel_auth_test");
+  for (const name of ["", "invalid db", "invalid/db"]) {
+    assert.throws(() => validateEnvironment({ ...valid, MONGODB_DB_NAME: name }), /MONGODB_DB_NAME/);
+  }
+});
+
 test('Snowflake workers and administrator IDs are validated before startup', () => {
   for (const SNOWFLAKE_WORKER_ID of ['-1', '1024', '0.5', 'abc', '']) {
     assert.throws(() => validateEnvironment({ ...valid, SNOWFLAKE_WORKER_ID }), /SNOWFLAKE_WORKER_ID/);
