@@ -11,6 +11,9 @@ export class User {
   @Prop({ type: String, trim: true, minlength: 1, maxlength: 16 })
   nickname?: string;
 
+  @Prop({ type: String, trim: true, maxlength: 60 })
+  bio?: string;
+
   @Prop({ type: String })
   profileImageKey?: string;
 

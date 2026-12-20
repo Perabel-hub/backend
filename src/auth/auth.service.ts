@@ -115,7 +115,7 @@ export class AuthService implements OnModuleInit {
   }
 
   private profile(user: UserDocument): UserResponseDto {
-    return { id: accountId(user), userId: accountId(user), createdAt: user.createdAt, ...(user.nickname ? { nickname: user.nickname } : {}), ...(user.profileImageKey ? { photo: this.storage.url(user.profileImageKey) } : {}) };
+    return { id: accountId(user), userId: accountId(user), createdAt: user.createdAt, ...(user.bio !== undefined ? { bio: user.bio } : {}), ...(user.nickname ? { nickname: user.nickname } : {}), ...(user.profileImageKey ? { photo: this.storage.url(user.profileImageKey) } : {}) };
   }
   async me(userId: string): Promise<UserResponseDto> {
     const user = await this.users.findOne(accountQuery(userId)).exec();
@@ -133,7 +133,7 @@ export class AuthService implements OnModuleInit {
   }
   async session(refreshToken: string) {
     const { user } = await this.refreshSession(refreshToken);
-    return { authenticated: true, userId: accountId(user), isAdmin: adminUserIds(this.config.get('ADMIN_USER_IDS')).includes(accountId(user)), ...(user.nickname ? { nickname: user.nickname } : {}), ...(user.profileImageKey ? { photo: this.storage.url(user.profileImageKey) } : {}) };
+    return { authenticated: true, userId: accountId(user), isAdmin: adminUserIds(this.config.get('ADMIN_USER_IDS')).includes(accountId(user)), ...(user.bio !== undefined ? { bio: user.bio } : {}), ...(user.nickname ? { nickname: user.nickname } : {}), ...(user.profileImageKey ? { photo: this.storage.url(user.profileImageKey) } : {}) };
   }
   async adminAccounts(userIds: string[]) {
     const [registeredUsers, users] = await Promise.all([
@@ -145,17 +145,19 @@ export class AuthService implements OnModuleInit {
     ]);
     return { registeredUsers, nicknames: Object.fromEntries(users.map(user => [accountId(user), user.nickname || '닉네임 미설정'])) };
   }
-  async updateProfile(refreshToken: string, value: string, photo?: string) {
+  async updateProfile(refreshToken: string, value: string, photo?: string, bio?: string) {
     const { user } = await this.refreshSession(refreshToken);
     const nickname = typeof value === "string" ? value.trim().normalize("NFC") : "";
     if (!nickname || nickname.length > 16 || /[\u0000-\u001f\u007f]/u.test(nickname))
       throw new BadRequestException("닉네임은 제어 문자를 제외한 1~16자로 입력해 주세요.");
     if (photo !== undefined && typeof photo !== "string") throw new BadRequestException("Invalid profile photo");
+    if (bio !== undefined && (typeof bio !== "string" || bio.length > 60 || /[\u0000-\u001f\u007f\u2028\u2029]/u.test(bio)))
+      throw new BadRequestException("한 줄 소개는 60자 이내로 입력해 주세요.");
     const oldKey = user.profileImageKey;
     const key = photo ? await this.storage.upload(accountId(user), photo) : undefined;
     const updated = await this.users.findOneAndUpdate(
       { _id: user._id, googleSubject: { $type: "string" }, ...(photo !== undefined ? { profileImageKey: oldKey ?? null } : {}) },
-      { $set: { nickname, ...(key ? { profileImageKey: key } : {}) }, ...(photo === "" ? { $unset: { profileImageKey: "" } } : {}) },
+      { $set: { nickname, ...(bio !== undefined ? { bio: bio.trim() } : {}), ...(key ? { profileImageKey: key } : {}) }, ...(photo === "" ? { $unset: { profileImageKey: "" } } : {}) },
       { returnDocument: "after", runValidators: true },
     ).exec();
     if (!updated && photo !== undefined) {
@@ -164,7 +166,7 @@ export class AuthService implements OnModuleInit {
     }
     if (!updated) throw new UnauthorizedException("유효하지 않은 로그인입니다.");
     if (photo !== undefined && oldKey) await this.storage.remove(oldKey);
-    return { userId: accountId(updated), nickname: updated.nickname!, ...(photo !== undefined || updated.profileImageKey ? { photo: this.storage.url(updated.profileImageKey) } : {}) };
+    return { userId: accountId(updated), nickname: updated.nickname!, ...(updated.bio !== undefined ? { bio: updated.bio } : {}), ...(photo !== undefined || updated.profileImageKey ? { photo: this.storage.url(updated.profileImageKey) } : {}) };
   }
   async issueAccessToken(refreshToken: string): Promise<AccessTokenResponseDto> {
     const { payload, session } = await this.refreshSession(refreshToken);

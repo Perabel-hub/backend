@@ -74,6 +74,13 @@ test("Google 로그인과 MongoDB 토큰 관리 HTTP 통합 테스트", { timeou
     assert.equal((await profile(member.accessToken)).data.nickname, "오목 친구");
     assert.equal((await request("/auth/session", { body: { refreshToken: member.refreshToken } })).data.nickname, "오목 친구");
     assert.equal((await google("nickname-member")).data.user.nickname, "오목 친구");
+
+    const saveBio = bio => request("/auth/profile", { body: { refreshToken: member.refreshToken, nickname: result.data.nickname, bio } });
+    assert.equal((await saveBio("  오목 한 판  ")).data.bio, "오목 한 판");
+    assert.equal((await save(result.data.nickname)).data.bio, "오목 한 판");
+    assert.equal((await request("/auth/session", { body: { refreshToken: member.refreshToken } })).data.bio, "오목 한 판");
+    for (const invalid of ["x".repeat(61), "두\n줄", null, 123]) assert.equal((await saveBio(invalid)).status, 400);
+    assert.equal((await saveBio("")).data.bio, "");
     for (const nickname of ["", "   ", "x".repeat(17), "line\nbreak", {}, null]) assert.equal((await save(nickname)).status, 400);
     assert.equal((await request("/auth/profile", { body: { refreshToken: member.refreshToken, nickname: "변경", userId: "another-account" } })).status, 400);
     await logout(member.refreshToken);
