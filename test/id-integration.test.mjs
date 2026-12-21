@@ -42,6 +42,7 @@ test('worker configuration fails closed and socket authentication accepts Snowfl
 function roomsService() {
   const emptyEngine = class { leave() {} view() { return {}; } };
   const { RoomsService } = load('../src/rooms/rooms.service.ts', {
+    './game-snapshot.js': load('../src/rooms/game-snapshot.ts'),
     '../ids/snowflake.js': ids,
     '../games/gomoku/gomoku-seats.js': load('../src/games/gomoku/gomoku-seats.ts'),
     '../games/gomoku/gomoku.engine.js': load('../src/games/gomoku/gomoku.engine.ts', {

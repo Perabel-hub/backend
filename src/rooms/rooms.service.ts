@@ -1,3 +1,4 @@
+import { activeGame, commitGame, gameState } from './game-snapshot.js';
 import { syncGomokuSeats } from '../games/gomoku/gomoku-seats.js';
 import type { GameRoom } from './room.types.js';
 import { GomokuEngine } from '../games/gomoku/gomoku.engine.js';
@@ -15,10 +16,6 @@ export class RoomsService {
     private readonly transport?: GameTransport) { }
     private readonly boardEngine = new BoardEngine();
     private readonly inFlight = new Set<string>();
-    private fingerprint(room: GameRoom) {
-        const { chat: _chat, memberProfiles: _profiles, ...state } = room;
-        return JSON.stringify(state);
-    }
     async gameCommand(code: string, actor: string, operation: GameOperation, data?: unknown) {
         const room = operation === 'advance' ? this.findOne(code) : this.member(code, actor);
         if (!room)
@@ -26,28 +23,23 @@ export class RoomsService {
         if (this.inFlight.has(code))
             throw new Error('이전 게임 요청을 처리 중이에요.');
         // Chat and profile photos stay on the central server; omit them before cloning.
-        const { chat: _chat, memberProfiles: _profiles, ...gameState } = room;
-        const snapshot = structuredClone({ ...gameState, chat: [], memberProfiles: {} });
+        const state = gameState(room);
+        const snapshot = structuredClone({ ...state, chat: [], memberProfiles: {} });
         const request: GameRequest = { version: 1, gameType: room.gameType, operation, room: snapshot, actor, data };
-        // Pure snapshot execution is used only by unit tests without an injected transport.
-        if (process.env.NODE_ENV === 'test' && !this.transport) {
-            const updated = this.executeSnapshot(request);
-            const { chat: _chat, memberProfiles: _profiles, ...state } = updated;
-            Object.assign(room, state);
-            return room;
-        }
+        const before = JSON.stringify(state);
         this.inFlight.add(code);
-        const before = this.fingerprint(room);
         try {
-            if (!this.transport)
+            let updated: GameRoom;
+            if (this.transport)
+                updated = await this.transport.request(request);
+            else if (process.env.NODE_ENV === 'test')
+                updated = this.executeSnapshot(request);
+            else
                 throw new Error('NATS game transport is required.');
-            const updated = await this.transport.request(request);
-            if (this.findOne(code) !== room || before !== this.fingerprint(room))
+
+            if (this.findOne(code) !== room || before !== JSON.stringify(gameState(room)))
                 throw new Error('방 상태가 변경되었습니다. 다시 시도해 주세요.');
-            // Preserve chat/profile edits received while the worker was computing a move.
-            const { chat: _chat, memberProfiles: _profiles, ...state } = updated;
-            Object.assign(room, state);
-            return room;
+            return commitGame(room, updated, operation);
         }
         finally {
             this.inFlight.delete(code);
@@ -142,9 +134,7 @@ export class RoomsService {
         return value;
     }
     isFinished(room: GameRoom) {
-        return (room.status === 'playing' &&
-            (room.boardGame?.phase ?? (room.gameType === 'gomoku' ? room.gomoku?.phase : room.poker?.phase)) ===
-                'finished');
+        return room.status === 'playing' && activeGame(room)?.phase === 'finished';
     }
     private reconcileReturns(room: GameRoom) {
         if (this.isFinished(room) &&
@@ -643,11 +633,7 @@ export class RoomsService {
     }
     reset(roomCode: string, playerId: string, force = false) {
         const room = this.member(roomCode, playerId);
-        if (room.hostId !== playerId ||
-            (!force &&
-                (room.gameType === 'gomoku'
-                    ? room.gomoku?.phase
-                    : room.poker?.phase) !== 'finished'))
+        if (room.hostId !== playerId || (!force && !this.isFinished(room)))
             throw new Error('게임 종료 후 방장만 대기방으로 돌아갈 수 있어요.');
         this.assertConnected(room);
         return this.clearGame(room);
