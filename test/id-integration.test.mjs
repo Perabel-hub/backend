@@ -65,6 +65,7 @@ test('central snapshot routes draw offers and only the opposing player can end t
   assert.equal(room.gomoku.drawRequest, null);
   assert.throws(() => request(offered, 'watcher', 'accept', offered.gomoku.drawRequest.id));
   assert.throws(() => request(offered, 'a', 'accept', offered.gomoku.drawRequest.id));
+  assert.throws(() => service.executeSnapshot({ version: 1, gameType: 'gomoku', room: offered, operation: 'gomokuMove', actor: 'a', data: { id: offered.gomoku.id, moveNumber: 0, x: 0, y: 0 } }));
   const finished = request(offered, 'b', 'accept', offered.gomoku.drawRequest.id);
   assert.equal(finished.gomoku.phase, 'finished');
   assert.equal(finished.gomoku.winnerId, null);

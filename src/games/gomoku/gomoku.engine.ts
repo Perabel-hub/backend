@@ -47,6 +47,7 @@ export class GomokuEngine {
             return this.advance(room);
         if (data.moveNumber !== g.moves.length)
             throw new Error('최신 대국 상태를 확인해 주세요.');
+        if (g.drawRequest) throw new Error('무승부 요청을 먼저 처리해 주세요.');
         const size = g.size ?? 15;
         const { x, y } = data;
         if (!Number.isInteger(x) ||
