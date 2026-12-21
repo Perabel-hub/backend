@@ -11,6 +11,7 @@ export class GomokuEngine {
             pausedDurationMs: 0,
             allowUndo: room.gomokuAllowUndo ?? false,
             undoRequest: null,
+            drawRequest: null,
             size: room.boardSize ?? 15,
             turnSeconds: room.gomokuTurnSeconds ?? 60,
             endsAt: room.gomokuTurnSeconds === 0
@@ -62,6 +63,7 @@ export class GomokuEngine {
         if ((g.forbidDoubleThree ?? true) && isGomokuDoubleThree(g.board, size, col, row, stone))
             throw new Error('3·3 금수 자리에는 돌을 놓을 수 없어요.');
         g.undoRequest = null;
+        g.drawRequest = null;
         g.board[index] = stone;
         g.moves.push({ x: col, y: row, stone });
         for (const [dx, dy] of [
@@ -88,6 +90,7 @@ export class GomokuEngine {
                 g.phase = 'finished';
                 g.finishedAt = Date.now();
                 g.undoRequest = null;
+                g.drawRequest = null;
                 g.winnerId = actor;
                 g.winningCells = cells;
                 g.result = `${stone === 1 ? '흑' : '백'} 승리 · 오목 완성`;
@@ -100,6 +103,7 @@ export class GomokuEngine {
             g.phase = 'finished';
             g.finishedAt = Date.now();
             g.undoRequest = null;
+            g.drawRequest = null;
             g.result = '무승부 · 판이 가득 찼어요';
             g.turnId = '';
         }
@@ -124,6 +128,7 @@ export class GomokuEngine {
         g.turnId = '';
         g.endsAt = 0;
         g.undoRequest = null;
+        g.drawRequest = null;
         g.result = `${g.players.indexOf(actor) === 0 ? '흑' : '백'} 포기 · ${g.players.indexOf(actor) === 0 ? '백' : '흑'} 승리`;
         return room;
     }
@@ -144,6 +149,7 @@ export class GomokuEngine {
         action?: unknown;
     }) {
         const g = this.activePlayer(room, actor, data?.id);
+        if (g.drawRequest) throw new Error('무승부 요청을 먼저 처리해 주세요.');
         if (!g.allowUndo)
             throw new Error('무르기를 허용하지 않은 대국이에요.');
         if (g.endsAt && Date.now() >= g.endsAt)
@@ -178,10 +184,37 @@ export class GomokuEngine {
                 g.id = randomUUID();
             }
             g.undoRequest = null;
+            g.drawRequest = null;
         }
         else
             throw new Error('무르기 요청을 확인해 주세요.');
         return room;
+    }
+    draw(room: GameRoom, actor: string, data: { id?: unknown; moveNumber?: unknown; action?: unknown; requestId?: unknown }) {
+      const g = this.activePlayer(room, actor, data?.id);
+      if (Object.keys(room.disconnected ?? {}).length) throw new Error('재접속을 기다려 주세요.');
+      if (g.endsAt && Date.now() >= g.endsAt) return this.advance(room);
+      if (data.moveNumber !== g.moves.length) throw new Error('최신 대국 상태를 확인해 주세요.');
+      if (data.action === 'request') {
+        if (g.drawRequest || g.undoRequest) throw new Error('이미 진행 중인 요청이 있어요.');
+        g.drawRequest = { id: randomUUID(), playerId: actor, moveNumber: g.moves.length };
+      } else if (data.action === 'accept' || data.action === 'reject') {
+        const request = g.drawRequest;
+        if (!request || request.playerId === actor || request.id !== data.requestId || request.moveNumber !== g.moves.length)
+          throw new Error('유효한 무승부 요청이 없어요.');
+        g.drawRequest = null;
+        if (data.action === 'accept') {
+          g.phase = 'finished';
+          g.finishedAt = Date.now();
+          g.winnerId = null;
+          g.winningCells = [];
+          g.turnId = '';
+          g.endsAt = 0;
+          g.undoRequest = null;
+          g.result = '무승부 · 상호 합의';
+        }
+      } else throw new Error('무승부 요청을 확인해 주세요.');
+      return room;
     }
     advance(room: GameRoom) {
         const g = room.gomoku;
@@ -191,6 +224,7 @@ export class GomokuEngine {
         g.phase = 'finished';
         g.finishedAt = Date.now();
         g.undoRequest = null;
+        g.drawRequest = null;
         g.winnerId = g.players.find((id) => id !== loser) ?? null;
         g.result = `${g.players[0] === loser ? '흑' : '백'} 시간 초과 · ${g.players[0] === loser ? '백' : '흑'} 승리`;
         g.turnId = '';
@@ -204,6 +238,7 @@ export class GomokuEngine {
         g.phase = 'finished';
         g.finishedAt = Date.now();
         g.undoRequest = null;
+        g.drawRequest = null;
         g.endsAt = 0;
         g.winnerId = g.players.find((id) => id !== actor) ?? null;
         g.turnId = '';

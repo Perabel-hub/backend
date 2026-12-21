@@ -4,9 +4,9 @@ describe('RoomsService', () => {
         const service = new RoomsService();
         const first = service.create('first', 'host1', 2);
         const second = service.create('second', 'host2', 2);
-        expect(first.roomCode).toMatch(/^[1-9]\d{0,18}$/);
+        expect(first.roomCode).toMatch(/^[A-Z]{6}$/);
         expect(second.roomCode).not.toBe(first.roomCode);
-        expect(first.id).toBe(first.roomCode);
+        expect(first.id).toMatch(/^[1-9]\d{0,18}$/);
         expect(service.findOne(first.roomCode)).toBe(first);
         expect(service.findAll()).toHaveLength(2);
     });

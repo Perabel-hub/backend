@@ -6,7 +6,7 @@ import { Injectable, Optional } from '@nestjs/common';
 import { BoardEngine } from '../games/board/board.engine.js';
 import { isBoardGame, isGameType } from '../games/catalog.js';
 import { GameTransport, type GameOperation, type GameRequest } from '../messaging/game-transport.js';
-import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { randomBytes, randomInt, scryptSync, timingSafeEqual } from 'node:crypto';
 import { nextSnowflakeId } from '../ids/snowflake.js';
 @Injectable()
 export class RoomsService {
@@ -65,6 +65,7 @@ export class RoomsService {
                 id?: unknown;
             });
             case 'gomokuUndo': return service.gomokuUndo(room.roomCode, actor, data as Parameters<GomokuEngine['undo']>[2]);
+            case 'gomokuDraw': return service.gomokuDraw(room.roomCode, actor, data as Parameters<GomokuEngine['draw']>[2]);
             case 'pokerAction': return service.pokerAction(room.roomCode, actor, data as Parameters<PokerEngine['action']>[2]);
             case 'boardMove': return service.boardEngine.move(room, actor, data as Parameters<BoardEngine['move']>[2]);
             case 'boardResign': return service.boardEngine.resign(room, actor, data as {
@@ -91,6 +92,11 @@ export class RoomsService {
         const room = this.member(code, actor);
         this.assertConnected(room);
         return this.gomokuEngine.undo(room, actor, data);
+    }
+    gomokuDraw(code: string, actor: string, data: Parameters<GomokuEngine['draw']>[2]) {
+        const room = this.member(code, actor);
+        this.assertConnected(room);
+        return this.gomokuEngine.draw(room, actor, data);
     }
     // Account IDs, not socket IDs; never included in room views or worker snapshots.
     private readonly kickedAccounts = new Map<string, Set<string>>();
@@ -440,7 +446,11 @@ export class RoomsService {
         return room;
     }
     generateRoomCode(): string {
-        return nextSnowflakeId();
+        for (let attempt = 0; attempt < 100; attempt++) {
+            const code = Array.from({ length: 6 }, () => String.fromCharCode(65 + randomInt(26))).join('');
+            if (!this.rooms.has(code)) return code;
+        }
+        throw new Error('방 코드를 생성하지 못했어요. 다시 시도해 주세요.');
     }
     create(name: string, hostId: string, maxPlayer: number, gameType: unknown = 'poker', settings: {
         password?: unknown;
@@ -457,7 +467,7 @@ export class RoomsService {
         const forbidDoubleThree = settings.gomokuForbidDoubleThree === undefined ? true : settings.gomokuForbidDoubleThree;
         if (typeof forbidDoubleThree !== 'boolean')
             throw new Error('3·3 금수 설정을 확인해 주세요.');
-        const roomId = this.generateRoomCode();
+        const roomCode = this.generateRoomCode();
         const room: GameRoom = {
             gomokuForbidDoubleThree: forbidDoubleThree,
             gomokuTurnSeconds: turnSeconds,
@@ -466,8 +476,8 @@ export class RoomsService {
             boardSize,
             hasPassword: !!password,
             disconnected: {},
-            id: roomId,
-            roomCode: roomId,
+            id: nextSnowflakeId(),
+            roomCode,
             name,
             hostId,
             maxPlayer,

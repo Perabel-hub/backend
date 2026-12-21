@@ -1,6 +1,6 @@
 # Snowflake IDs
 
-The central backend generates new user, room and server chat-message IDs as decimal strings. Never parse IDs as JavaScript numbers. Rooms use the same Snowflake for `id`, `roomCode` and the URL `/rooms/<id>`.
+The central backend generates new user, room and server chat-message IDs as decimal strings. Never parse IDs as JavaScript numbers. Each room has an internal Snowflake `id` and a separate public `roomCode` of six uppercase English letters. Codes are generated cryptographically and checked for collisions against active rooms. Room URLs use `/rooms/<roomCode>`; legacy room links remain accepted.
 
 Layout: 41 timestamp bits (milliseconds since 2025-01-01 UTC), 10 worker bits and 12 sequence bits. All entity types share one generator per backend process. Clock rollback and more than 4096 IDs in one millisecond fail rather than wrap and issue duplicates; retry after the clock catches up.
 

@@ -3,7 +3,7 @@ import { connect, JSONCodec, type NatsConnection } from 'nats';
 import type { GameRoom } from '../rooms/room.types.js';
 import type { GameType } from '../games/catalog.js';
 export const SUBJECT_PREFIX = 'perabel.games.v1';
-export type GameOperation = 'start' | 'gomokuMove' | 'gomokuResign' | 'gomokuUndo' | 'pokerAction' | 'boardMove' | 'boardResign' | 'advance';
+export type GameOperation = 'start' | 'gomokuMove' | 'gomokuResign' | 'gomokuUndo' | 'gomokuDraw' | 'pokerAction' | 'boardMove' | 'boardResign' | 'advance';
 export interface GameRequest {
     version: 1;
     gameType: GameType;

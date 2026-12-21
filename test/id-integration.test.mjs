@@ -44,13 +44,32 @@ function roomsService() {
   const { RoomsService } = load('../src/rooms/rooms.service.ts', {
     '../ids/snowflake.js': ids,
     '../games/gomoku/gomoku-seats.js': load('../src/games/gomoku/gomoku-seats.ts'),
-    '../games/gomoku/gomoku.engine.js': { GomokuEngine: emptyEngine },
+    '../games/gomoku/gomoku.engine.js': load('../src/games/gomoku/gomoku.engine.ts', {
+      './gomoku-forbidden.js': load('../src/games/gomoku/gomoku-forbidden.ts'),
+    }),
     '../games/poker/poker.engine.js': { PokerEngine: emptyEngine },
     '../games/board/board.engine.js': { BoardEngine: emptyEngine },
     '../games/catalog.js': { isGameType: value => value === 'gomoku' },
   });
   return new RoomsService();
 }
+
+test('central snapshot routes draw offers and only the opposing player can end the game as a draw', () => {
+  const service = roomsService();
+  const room = service.create('draw', 'a', 4, 'gomoku');
+  service.join(room.roomCode, 'b');
+  service.join(room.roomCode, 'watcher');
+  service.start(room.roomCode, 'a');
+  const request = (snapshot, actor, action, requestId) => service.executeSnapshot({ version: 1, gameType: 'gomoku', room: snapshot, operation: 'gomokuDraw', actor, data: { id: snapshot.gomoku.id, moveNumber: snapshot.gomoku.moves.length, action, requestId } });
+  const offered = request(room, 'a', 'request');
+  assert.equal(room.gomoku.drawRequest, null);
+  assert.throws(() => request(offered, 'watcher', 'accept', offered.gomoku.drawRequest.id));
+  assert.throws(() => request(offered, 'a', 'accept', offered.gomoku.drawRequest.id));
+  const finished = request(offered, 'b', 'accept', offered.gomoku.drawRequest.id);
+  assert.equal(finished.gomoku.phase, 'finished');
+  assert.equal(finished.gomoku.winnerId, null);
+  assert.equal(finished.gomoku.drawRequest, null);
+});
 
 test('kicked accounts cannot rejoin by room link or a new socket, even with the correct password', async () => {
   const service = roomsService();
@@ -134,7 +153,8 @@ test('new room IDs and server chat IDs share the Snowflake generator across serv
   const room = a.create('first', 'host', 2, 'gomoku');
   const other = b.create('second', 'host', 2, 'gomoku');
   const message = a.chat(room.roomCode, 'host', 'hello', 'request-1').message;
-  assert.equal(room.id, room.roomCode);
+  assert.match(room.roomCode, /^[A-Z]{6}$/);
+  assert.match(other.roomCode, /^[A-Z]{6}$/);
   for (const id of [room.id, other.id, message.id]) assert.equal(ids.isSnowflakeId(id), true);
   assert.equal(new Set([room.id, other.id, message.id]).size, 3);
   assert.equal(a.chat(room.roomCode, 'host', 'hello', 'request-1').message.id, message.id);

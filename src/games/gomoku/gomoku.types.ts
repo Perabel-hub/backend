@@ -10,6 +10,7 @@ export interface GomokuState {
     pausedDurationMs?: number;
     pausedAt?: number | null;
     allowUndo?: boolean;
+    drawRequest?: { id: string; playerId: string; moveNumber: number } | null;
     undoRequest?: {
         playerId: string;
         moveNumber: number;
