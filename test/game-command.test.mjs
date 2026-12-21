@@ -1,0 +1,80 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { RoomsService } from '../dist/rooms/rooms.service.js';
+import { activeGame } from '../dist/rooms/game-snapshot.js';
+import { GAME_TYPES } from '../dist/games/catalog.js';
+
+function setup(type = 'othello') {
+  const worker = new RoomsService();
+  const transport = { request: async request => worker.executeSnapshot(request) };
+  const service = new RoomsService(transport);
+  const room = service.create('room', 'a', 8, type);
+  service.join(room.roomCode, 'b');
+  const start = () => service.gameCommand(room.roomCode, 'a', 'start');
+  return { service, room, transport, start };
+}
+
+for (const type of GAME_TYPES) {
+  test(type + ' starts and only the host can reset after completion', async () => {
+    const { service, room, start } = setup(type);
+    await start();
+    assert.equal(room.status, 'playing');
+    assert.throws(() => service.reset(room.roomCode, 'a'));
+    activeGame(room).phase = 'finished';
+    assert.throws(() => service.reset(room.roomCode, 'b'));
+    service.reset(room.roomCode, 'a');
+    assert.equal(room.status, 'watting');
+    assert.equal(activeGame(room), null);
+  });
+}
+
+test('a game reply cannot overwrite membership, settings, profiles or chat', async () => {
+  const { service, room, transport, start } = setup();
+  const execute = transport.request;
+  transport.request = async request => {
+    assert.deepEqual(request.room.chat, []);
+    assert.deepEqual(request.room.memberProfiles, {});
+    const reply = await execute(request);
+    return { ...reply, hostId: 'b', players: [], name: 'changed', poker: {}, returnedIds: ['b'] };
+  };
+  const pending = start();
+  service.chat(room.roomCode, 'a', 'hello');
+  service.updateMemberProfile(room.roomCode, 'a', { name: 'Alice', photo: '' });
+  await assert.rejects(start());
+  await pending;
+  assert.equal(room.boardGame.phase, 'playing');
+  assert.equal(room.hostId, 'a');
+  assert.deepEqual(room.players, ['a', 'b']);
+  assert.equal(room.name, 'room');
+  assert.equal(room.poker, null);
+  assert.deepEqual(room.returnedIds, []);
+  assert.equal(room.chat[0].text, 'hello');
+  assert.equal(room.memberProfiles.a.name, 'Alice');
+});
+
+test('a late reply cannot restore a departed member', async () => {
+  const { service, room, start } = setup();
+  const pending = start();
+  service.leave(room.roomCode, 'b');
+  await assert.rejects(pending);
+  assert.deepEqual(room.players, ['a']);
+  assert.equal(room.status, 'watting');
+  assert.equal(room.boardGame, undefined);
+});
+
+test('worker failures and mismatched replies leave the room intact and unlock retries', async () => {
+  const { room, transport, start } = setup();
+  const before = structuredClone(room);
+  const execute = transport.request;
+  transport.request = async () => { throw new Error('Unavailable'); };
+  await assert.rejects(start(), /Unavailable/);
+  for (const change of [{ roomCode: 'other' }, { boardGame: null }, { gameType: 'go' },
+    { boardGame: { id: 'x', players: [], type: 'go', phase: 'playing' } }]) {
+    transport.request = async request => ({ ...await execute(request), ...change });
+    await assert.rejects(start());
+    assert.deepEqual(room, before);
+  }
+  transport.request = execute;
+  await start();
+  assert.equal(room.status, 'playing');
+});
