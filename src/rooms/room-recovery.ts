@@ -8,7 +8,7 @@ export class RoomRecovery {
             !Object.keys(room.disconnected ?? {}).length) {
             const pausedAt = Date.now();
             this.pausedAt.set(room, pausedAt);
-            if (room.boardGame?.type === 'go' && room.boardGame.phase !== 'finished') room.boardGame.pausedAt = pausedAt;
+            if (room.boardGame && room.boardGame.phase !== 'finished') room.boardGame.pausedAt = pausedAt;
             if (room.gomoku?.phase === 'playing')
                 room.gomoku.pausedAt = pausedAt;
         }
@@ -67,7 +67,7 @@ export class RoomRecovery {
             }
             room.gomoku.pausedAt = null;
         }
-        if (room.boardGame?.type === 'go') {
+        if (room.boardGame) {
             const g = room.boardGame;
             if (since !== undefined) {
                 if (g.endsAt) g.endsAt += Date.now() - since;

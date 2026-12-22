@@ -37,6 +37,7 @@ export interface GameRoom {
     goHandicap?: number;
     goKomi?: number;
     goTurnSeconds?: number;
+    boardTurnSeconds?: number;
     hasPassword?: boolean;
     disconnected?: Record<string, number>;
 }

@@ -1,0 +1,117 @@
+import { randomUUID } from 'node:crypto';
+import type { GameRoom } from './room.types.js';
+import type { BoardState } from '../games/board/board.types.js';
+import type { GameRequest } from '../messaging/game-transport.js';
+import { janggiCheck, janggiMoves } from '../games/board/janggi.js';
+
+export const managedBoard = (room: GameRoom) => ['chess', 'janggi', 'othello'].includes(room.gameType);
+const resetClock = (g: BoardState, now = Date.now()) => {
+    g.endsAt = g.phase === 'playing' && g.turnSeconds ? now + g.turnSeconds * 1000 : undefined;
+};
+function finish(g: BoardState, winner: string | null, result: string) {
+    Object.assign(g, { phase: 'finished', winnerId: winner, result, turnId: '', finishedAt: Date.now(), legalMoves: [], endsAt: undefined, undoRequest: null, drawRequest: null, boardUndoState: undefined });
+}
+export function advanceBoard(room: GameRoom) {
+    const g = room.boardGame;
+    if (managedBoard(room) && g?.phase === 'playing' && g.endsAt && g.endsAt <= Date.now() && !Object.keys(room.disconnected ?? {}).length)
+        finish(g, g.players.find(id => id !== g.turnId) ?? null, '시간 초과 · 상대 승리');
+    return room;
+}
+
+// Keep agreement and clock state in the authoritative lobby snapshot; workers
+// remain responsible for validating and executing ordinary board moves.
+export async function boardLifecycle(request: GameRequest, dispatch: (request: GameRequest) => Promise<GameRoom>) {
+    const room = request.room;
+    if (!managedBoard(room)) return dispatch(request);
+    if (request.operation === 'start') {
+        const updated = await dispatch(request);
+        const g = updated.boardGame;
+        if (!g) throw new Error('대국 상태를 확인해 주세요.');
+        g.turnSeconds = room.boardTurnSeconds ?? 60;
+        if (g.type === 'janggi') {
+            g.phase = 'setup';
+            g.setupReady = [];
+            g.legalMoves = [];
+        }
+        resetClock(g);
+        return updated;
+    }
+    if (request.operation === 'advance') return advanceBoard(room);
+    if (request.operation !== 'boardMove' && request.operation !== 'boardResign') return dispatch(request);
+    const g = room.boardGame;
+    const data = request.data as { id?: unknown; moveNumber?: unknown; action?: unknown; formation?: unknown; requestId?: unknown } | undefined;
+    const actor = request.actor;
+    if (!g || g.id !== data?.id || !room.players.includes(actor) || !g.players.includes(actor) || room.status !== 'playing' || g.phase === 'finished')
+        throw new Error('현재 대국의 참가자만 요청할 수 있어요.');
+    if (Object.keys(room.disconnected ?? {}).length) throw new Error('상대방의 재접속을 기다리고 있어요.');
+    advanceBoard(room);
+    if (g.finishedAt !== null) return room;
+    if (request.operation === 'boardResign') {
+        finish(g, g.players.find(id => id !== actor) ?? null, '기권 · 상대 승리');
+        return room;
+    }
+    if (data.moveNumber !== g.moves.length) throw new Error('최신 대국 상태를 확인해 주세요.');
+    if (g.phase === 'setup') {
+        if (data.action !== 'setup' || !Number.isInteger(data.formation) || Number(data.formation) < 0 || Number(data.formation) > 3 || g.setupReady?.includes(actor))
+            throw new Error('포진을 선택해 주세요.');
+        const side = g.players.indexOf(actor);
+        const row = side ? 0 : 81;
+        // Formation bits select whether each pair has the horse on the outside,
+        // measured from the player's own view.
+        const formation = Number(data.formation);
+        for (const [bit, columns] of [[1, side ? [7, 6] : [1, 2]], [2, side ? [1, 2] : [7, 6]]] as const) {
+            const horse = side ? 'n' : 'N', elephant = side ? 'e' : 'E';
+            g.board[row + columns[0]] = formation & bit ? horse : elephant;
+            g.board[row + columns[1]] = formation & bit ? elephant : horse;
+        }
+        (g.setupReady ??= []).push(actor);
+        if (g.setupReady.length === 2) {
+            g.phase = 'playing';
+            g.startedAt = Date.now();
+            g.pausedDurationMs = 0;
+            g.positions = [g.board.map(p => p || '.').join('') + '0'];
+            g.check = janggiCheck(g.board, 0);
+            g.legalMoves = janggiMoves(g.board, 0);
+            resetClock(g);
+        }
+        return room;
+    }
+    if (g.phase !== 'playing') throw new Error('진행 중인 대국을 확인해 주세요.');
+    const pending = g.undoRequest ?? g.drawRequest;
+    const action = data.action;
+    if (action === 'undoRequest' || action === 'drawRequest') {
+        if (pending || (action === 'undoRequest' && !g.boardUndoState)) throw new Error('요청할 수 없어요.');
+        const agreement = { playerId: actor, moveNumber: g.moves.length, requestId: randomUUID() };
+        if (action === 'undoRequest') g.undoRequest = agreement;
+        else g.drawRequest = agreement;
+        return room;
+    }
+    if (action === 'undoAccept' || action === 'undoReject' || action === 'drawAccept' || action === 'drawReject') {
+        const undo = action.startsWith('undo'), agreement = undo ? g.undoRequest : g.drawRequest;
+        if (!agreement || agreement.playerId === actor || agreement.requestId !== data.requestId) throw new Error('유효한 상대방의 요청이 없어요.');
+        if (undo) {
+            if (action === 'undoAccept') {
+                if (!g.boardUndoState) throw new Error('되돌릴 착수가 없어요.');
+                Object.assign(g, g.boardUndoState);
+                g.boardUndoState = undefined;
+                resetClock(g);
+            }
+            g.undoRequest = null;
+        } else {
+            g.drawRequest = null;
+            if (action === 'drawAccept') finish(g, null, '합의 무승부');
+        }
+        return room;
+    }
+    if (pending || action !== undefined) throw new Error('대국 요청을 먼저 처리해 주세요.');
+    const previous = structuredClone({ board: g.board, moves: g.moves, legalMoves: g.legalMoves, turnId: g.turnId, passes: g.passes, captures: g.captures, check: g.check, fen: g.fen, positions: g.positions, score: g.score });
+    const updated = await dispatch(request);
+    const next = updated.boardGame;
+    if (!next) throw new Error('대국 상태를 확인해 주세요.');
+    next.boardUndoState = next.phase === 'playing' ? previous : undefined;
+    // The next turn starts when the validated move returns.
+    resetClock(next);
+    return updated;
+}
+
+

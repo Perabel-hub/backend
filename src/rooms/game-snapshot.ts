@@ -32,7 +32,7 @@ export function commitGame(room: GameRoom, updated: GameRoom, operation: GameOpe
             break;
         default:
             if (updated.boardGame?.type !== room.gameType ||
-                !['playing', 'scoring', 'finished'].includes(updated.boardGame.phase))
+                !['setup', 'playing', 'scoring', 'finished'].includes(updated.boardGame.phase))
                 throw invalid();
             room.boardGame = updated.boardGame;
     }

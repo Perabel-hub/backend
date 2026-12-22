@@ -119,6 +119,7 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
         goHandicap?: unknown;
         goKomi?: unknown;
         goTurnSeconds?: unknown;
+        boardTurnSeconds?: unknown;
         gomokuTurnSeconds?: unknown;
         gomokuAllowUndo?: unknown;
         gomokuForbidDoubleThree?: unknown;
@@ -152,6 +153,7 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
                 goHandicap: data?.goHandicap,
                 goKomi: data?.goKomi,
                 goTurnSeconds: data?.goTurnSeconds,
+                boardTurnSeconds: data?.boardTurnSeconds,
                 gomokuTurnSeconds: data?.gomokuTurnSeconds,
                 gomokuAllowUndo: data?.gomokuAllowUndo,
                 gomokuForbidDoubleThree: data?.gomokuForbidDoubleThree,

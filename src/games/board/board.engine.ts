@@ -185,7 +185,7 @@ export class BoardEngine {
         g.turnId = '';
         g.finishedAt = Date.now();
         g.legalMoves = [];
-        if (g.type === 'go') { g.endsAt = 0; g.undoRequest = null; }
+        g.endsAt = 0; g.undoRequest = null; g.drawRequest = null; g.boardUndoState = undefined;
     }
     move(room: GameRoom, actor: string, data: Command) {
         const g = room.boardGame;

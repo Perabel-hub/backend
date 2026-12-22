@@ -1,3 +1,4 @@
+import { boardLifecycle, advanceBoard, managedBoard } from './board-lifecycle.js';
 import { RoomSettings, type InitialSettings } from './room-settings.js';
 import { RoomRecovery } from './room-recovery.js';
 import * as roster from './room-members.js';
@@ -37,13 +38,11 @@ export class RoomsService {
         const before = JSON.stringify(state);
         this.inFlight.add(code);
         try {
-            let updated: GameRoom;
-            if (this.transport)
-                updated = await this.transport.request(request);
-            else if (process.env.NODE_ENV === 'test')
-                updated = this.executeSnapshot(request);
-            else
+            const updated = await boardLifecycle(request, async req => {
+                if (this.transport) return this.transport.request(req);
+                if (process.env.NODE_ENV === 'test') return this.executeSnapshot(req);
                 throw new Error('NATS game transport is required.');
+            });
 
             if (this.findOne(code) !== room || before !== JSON.stringify(gameState(room)))
                 throw new Error('방 상태가 변경되었습니다. 다시 시도해 주세요.');
@@ -144,6 +143,7 @@ export class RoomsService {
             !Object.keys(room.disconnected ?? {}).length)
             this.gomokuEngine.advance(room);
         if (room?.gameType === 'go' && !Object.keys(room.disconnected ?? {}).length) this.boardEngine.advance(room);
+        if (room && managedBoard(room)) advanceBoard(room);
         if (!room ||
             !this.members(room).includes(id) ||
             (room.status === 'playing' &&
@@ -302,7 +302,7 @@ export class RoomsService {
             ...base,
             ...(summary ? {} : { chat, memberProfiles }),
             gomoku: !summary && gomoku ? { ...gomoku, serverNow: Date.now() } : null,
-            boardGame: !summary && boardGame ? (({ positions: _positions, fen: _fen, undoState: _undoState, ...view }) => ({ ...view, serverNow: Date.now(), canUndo: !!_undoState }))(boardGame) : null,
+            boardGame: !summary && boardGame ? (({ positions: _positions, fen: _fen, undoState: _undoState, boardUndoState: _boardUndoState, ...view }) => ({ ...view, serverNow: Date.now(), canUndo: !!(_undoState || _boardUndoState) }))(boardGame) : null,
         };
     }
 

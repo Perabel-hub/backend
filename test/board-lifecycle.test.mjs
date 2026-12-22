@@ -1,0 +1,81 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { boardLifecycle } from '../dist/rooms/board-lifecycle.js';
+import { initialJanggi } from '../dist/games/board/janggi.js';
+
+const create = type => {
+  let room = { gameType:type, status:'watting', players:['a','b'], boardTurnSeconds:15, disconnected:{}, boardGame:null };
+  const dispatch = async request => {
+    const next = structuredClone(request.room);
+    if (request.operation === 'start') {
+      next.status = 'playing';
+      next.boardGame = { id:'game', type, phase:'playing', players:['a','b'], board:type === 'janggi' ? initialJanggi() : Array(64).fill(''), moves:[], legalMoves:[{to:3}], turnId:'a', passes:0, captures:[0,0], startedAt:Date.now(), finishedAt:null, winnerId:null, result:'' };
+    } else {
+      next.boardGame.board[3] = 'b';
+      next.boardGame.moves.push({to:3});
+      next.boardGame.turnId = 'b';
+    }
+    return next;
+  };
+  const send = async (operation, actor='a', data={}) => {
+    room = await boardLifecycle({ room:structuredClone(room), gameType:type, version:1, operation, actor, data:{id:'game', moveNumber:room.boardGame?.moves.length ?? 0,...data} }, dispatch);
+    return room.boardGame;
+  };
+  return {send, get room(){return room;}};
+};
+
+for (const type of ['chess','othello','janggi']) {
+  test(type + ' clock, agreement and undo restore authoritative state', async () => {
+    const h = create(type);
+    let g = await h.send('start');
+    if (type === 'janggi') {
+      assert.equal(g.phase,'setup');
+      assert.equal(g.endsAt,undefined);
+      await assert.rejects(h.send('boardMove','a',{to:3}));
+      await h.send('boardMove','a',{action:'setup',formation:3});
+      await assert.rejects(h.send('boardMove','a',{action:'setup',formation:0}));
+      g = await h.send('boardMove','b',{action:'setup',formation:0});
+      assert.equal(g.phase,'playing');
+      assert.equal(g.board[82],'N');
+      assert.equal(g.board[1],'e');
+      assert.ok(g.legalMoves.length);
+    }
+    assert.ok(g.endsAt > Date.now());
+    const before = [...g.board];
+    g = await h.send('boardMove','a',{to:3});
+    g = await h.send('boardMove','a',{action:'undoRequest'});
+    const requestId = g.undoRequest.requestId;
+    await assert.rejects(h.send('boardMove','a',{action:'undoAccept',requestId}));
+    await assert.rejects(h.send('boardMove','b',{action:'undoAccept',requestId:'stale'}));
+    await assert.rejects(h.send('boardMove','b',{to:3}));
+    g = await h.send('boardMove','b',{action:'undoAccept',requestId});
+    assert.deepEqual(g.board,before);
+    assert.equal(g.moves.length,0);
+    assert.equal(g.turnId,'a');
+    g = await h.send('boardMove','b',{action:'drawRequest'});
+    g = await h.send('boardMove','a',{action:'drawReject',requestId:g.drawRequest.requestId});
+    assert.equal(g.phase,'playing');
+    g = await h.send('boardMove','a',{action:'drawRequest'});
+    g = await h.send('boardMove','b',{action:'drawAccept',requestId:g.drawRequest.requestId});
+    assert.equal(g.phase,'finished');
+    assert.equal(g.winnerId,null);
+    assert.equal(g.endsAt,undefined);
+  });
+}
+test('deadline is authoritative even if the client attempts a move before timer callback', async () => {
+  const h=create('othello');
+  await h.send('start');
+  h.room.boardGame.endsAt=Date.now()-1;
+  const g=await h.send('boardMove','a',{to:3});
+  assert.equal(g.phase,'finished');
+  assert.equal(g.winnerId,'b');
+  assert.equal(g.moves.length,0);
+});
+test('unlimited clock does not schedule timeout',async()=>{
+  const h=create('chess');
+  h.room.boardTurnSeconds=0;
+  let g=await h.send('start');
+  assert.equal(g.endsAt,undefined);
+  g=await h.send('advance','');
+  assert.equal(g.phase,'playing');
+});

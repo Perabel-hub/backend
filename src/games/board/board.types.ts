@@ -8,7 +8,7 @@ export interface BoardMove {
 export interface BoardState {
     id: string;
     type: BoardGameType;
-    phase: 'playing' | 'scoring' | 'finished';
+    phase: 'setup' | 'playing' | 'scoring' | 'finished';
     players: string[];
     width: number;
     height: number;
@@ -38,7 +38,10 @@ export interface BoardState {
     endsAt?: number;
     pausedAt?: number | null;
     pausedDurationMs?: number;
-    undoRequest?: { playerId: string; moveNumber: number } | null;
+    undoRequest?: { playerId: string; moveNumber: number; requestId?: string } | null;
+    drawRequest?: { playerId: string; moveNumber: number; requestId: string } | null;
+    setupReady?: string[];
+    boardUndoState?: Pick<BoardState, 'board' | 'moves' | 'legalMoves' | 'turnId' | 'passes' | 'captures' | 'check' | 'fen' | 'positions' | 'score'>;
     undoState?: { board: string[]; captures: [number, number]; passes: number; turnId: string; positions: string[] };
     deadStones?: number[];
     scoringApproved?: string[];
