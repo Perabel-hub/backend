@@ -45,20 +45,34 @@ services:
   gomoku-server:
     <<: *worker
     image: perabel-gomoku:local
-    build: ../gomoku-server
+    build:
+      context: ../gomoku-server
+      secrets: [game_core_token]
   chess-server:
     <<: *worker
     image: perabel-chess:local
-    build: ../chess-server
+    build:
+      context: ../chess-server
+      secrets: [game_core_token]
   janggi-server:
     <<: *worker
     image: perabel-janggi:local
-    build: ../janggi-server
+    build:
+      context: ../janggi-server
+      secrets: [game_core_token]
   go-server:
     <<: *worker
     image: perabel-go:local
-    build: ../go-server
+    build:
+      context: ../go-server
+      secrets: [game_core_token]
   othello-server:
     <<: *worker
     image: perabel-othello:local
-    build: ../othello-server
+    build:
+      context: ../othello-server
+      secrets: [game_core_token]
+
+secrets:
+  game_core_token:
+    file: ${GAME_CORE_TOKEN_FILE:-${HOME}/.config/perabel/game-core-token}

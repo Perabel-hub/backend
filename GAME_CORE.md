@@ -1,43 +1,31 @@
-# game-core 자동 동기화
+# game-core Git 의존성 및 자동 동기화
 
-backend의 **Synchronize game-core dependencies** Actions가 공통 라이브러리를 관리한다.
-기존 vendor tarball 방식이므로 운영 VM과 Docker 빌드에는 npm registry 인증이 필요하지 않다.
+모든 게임 서버는 vendor 압축 파일 대신 private 저장소 Perabel-hub/game-core의 전체 Git 커밋 SHA를 고정해서 npm으로 설치한다. game-core의 prepare 스크립트가 설치 시 TypeScript 패키지를 빌드한다. 새 커밋에서는 package.json과 package-lock.json을 함께 갱신한다.
 
-## 자동 실행 조건
+## 최초 설정
 
-- backend의 master push
-- game-core의 main push 후 CI 성공 (repository_dispatch)
-- 매시간 23분 UTC 주기 점검 (이벤트 누락 대비)
-- backend Actions에서 Run workflow 수동 실행
+- GitHub에서 game-core 저장소만 Contents: Read 권한을 갖는 fine-grained PAT를 발급한다.
+- 6개 게임 서버 Actions secrets에 GAME_CORE_READ_TOKEN을 등록한다. backend에도 같은 읽기 토큰을 등록할 수 있다.
+- 운영 VM에서 배포 계정으로 다음 명령을 실행한다. 토큰은 명령줄 인자나 .env에 넣지 않는다.
 
-한 실행에서 game-core main의 동일 커밋을 기준으로 6개 서버를 독립적으로 확인한다.
-현재 배포 브랜치는 체스만 main, 나머지는 master이다. 브랜치를 바꾸면 해당 서버의
-CI, deploy.sh, test/deploy.test.mjs와 이 workflow의 matrix를 함께 변경한다.
+```bash
+install -d -m 700 ~/.config/perabel
+umask 077
+read -rsp 'game-core read token: ' token
+printf '%s' "$token" > ~/.config/perabel/game-core-token
+chmod 600 ~/.config/perabel/game-core-token
+unset token
+printf '\n'
+```
 
-## 최초 설정 (관리자 1회)
+Compose는 이 파일을 Docker BuildKit secret으로 전달한다. 다른 파일 위치가 필요하면 GAME_CORE_TOKEN_FILE에 경로만 설정한다. 로컬 npm ci는 Git Credential Manager 또는 GitHub 읽기 권한이 있는 Git 인증으로 설치한다.
 
-1. game-core의 main이 GitHub에 push되어 있어야 한다.
-2. GitHub에서 fine-grained personal access token 또는 GitHub App 기반 토큰을 준비한다.
-   사용자 지정 PAT 방식은 Perabel-hub가 resource owner이며 backend, game-core,
-   perabel-go, perabel-gomoku, perabel-chess, perabel-janggi, perabel-othello,
-   7개 저장소에 접근 가능해야 한다. Contents: Read and write를 부여한다.
-   조직 승인 정책과 브랜치 보호 규칙을 확인한다.
-3. backend와 game-core의 Settings > Secrets and variables > Actions에
-   동일한 이름 GAME_CORE_SYNC_TOKEN으로 등록한다 (조직 secret의 접근 범위로 지정해도 된다).
-   game-core 쪽 secret이 없으면 즉시 알림만 생략되고 backend의 주기 점검은 작동한다.
-4. backend Actions에서 수동 실행하여 6개 결과를 확인한다. 개인 토큰이나 GCP 비밀번호를
-   코드에 저장하거나 로그에 출력하지 않는다.
+## 자동 동기화
 
-## 릴리스
+backend의 Synchronize game-core dependencies Actions는 backend master push, game-core master CI 완료 이벤트, 매시간 23분 또는 수동 실행으로 작동한다. 대상은 중앙 스택의 go, gomoku, chess, janggi, othello이며 모두 master 브랜치다. poker 서버는 독립적으로 관리하며 필요 시 game-core에서 npm run sync -- poker를 실행한다.
 
-game-core에서 코드를 수정한 후 `npm version patch --no-git-tag-version`으로
-package.json과 package-lock.json 버전을 변경하고 테스트 후 push한다.
-호환성 변경은 적절한 minor/major 버전을 지정한다. 동일 버전의 패키지 내용 변경은 오류로
-처리되며 이미 더 높은 버전을 사용하는 서버는 다운그레이드하지 않는다.
+기존 GAME_CORE_SYNC_TOKEN은 backend와 game-core의 Actions에 등록하고 동기화 대상 저장소에 필요한 Contents: Read and write 권한을 부여한다. backend의 의존성 설치에서는 GAME_CORE_READ_TOKEN이 있으면 우선 사용하고 없으면 기존 동기화 토큰을 사용한다.
 
-각 서버는 기존 lockfile 및 tarball 무결성을 검증한다. 새 버전인 경우에만
-vendor/*.tgz, package.json, package-lock.json을 갱신한다. npm test, NATS 통합 테스트,
-Docker build가 통과한 서버만 일반 push한다. 해당 서버의 기존 Actions가 다시 검증 후
-GCP에 배포한다. 다른 서버의 실패가 성공한 서버의 업데이트를 막지 않는다.
-자동 push가 브랜치 보호나 동시 수정으로 거부되면 해당 작업은 실패하며 다음 점검에서 재시도한다.
-자동 갱신은 backend 자체 배포와 별개이며, 최초 설정 전에는 동작하지 않는다.
+game-core 커밋을 GitHub에 먼저 push하고, 사용 서버는 그 커밋을 참조한다. 자동 동기화는 기존 Git 의존성과 lockfile을 검사하고 최신 SHA를 적용한 뒤 npm test, NATS 통합 테스트, Docker build를 통과한 변경만 일반 push한다. 동시 변경 시 force push하지 않으며 다음 실행에 재시도한다.
+
+운영 적용 전 읽기 토큰과 VM secret 파일을 준비한다. 토큰 자체는 Git이나 Docker 이미지, 런타임 환경에 포함하지 않는다.
