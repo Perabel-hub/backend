@@ -1,0 +1,128 @@
+name: Synchronize game-core dependencies
+
+on:
+  push:
+    branches: [master]
+  repository_dispatch:
+    types: [game-core-updated]
+  workflow_dispatch:
+  schedule:
+    - cron: '23 * * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: game-core-dependency-sync
+  cancel-in-progress: false
+
+jobs:
+  resolve-core:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.core.outputs.sha }}
+    steps:
+      - name: Verify cross-repository credential
+        env:
+          SYNC_TOKEN: ${{ secrets.GAME_CORE_SYNC_TOKEN }}
+        run: test -n "$SYNC_TOKEN" || { echo 'Set GAME_CORE_SYNC_TOKEN in backend Actions secrets.' >&2; exit 1; }
+      - uses: actions/checkout@v4
+        with:
+          repository: Perabel-hub/game-core
+          ref: main
+          token: ${{ secrets.GAME_CORE_SYNC_TOKEN }}
+          persist-credentials: false
+      - id: core
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  update:
+    needs: resolve-core
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - game: go
+            branch: master
+          - game: gomoku
+            branch: master
+          - game: chess
+            branch: main
+          - game: janggi
+            branch: master
+          - game: othello
+            branch: master
+          - game: poker
+            branch: master
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: Perabel-hub/game-core
+          ref: ${{ needs.resolve-core.outputs.sha }}
+          path: game-core
+          token: ${{ secrets.GAME_CORE_SYNC_TOKEN }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Perabel-hub/perabel-${{ matrix.game }}
+          ref: ${{ matrix.branch }}
+          path: ${{ matrix.game }}-server
+          token: ${{ secrets.GAME_CORE_SYNC_TOKEN }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Test and synchronize pinned package
+        working-directory: game-core
+        env:
+          GAME: ${{ matrix.game }}
+        run: |
+          npm ci
+          npm run sync -- "$GAME"
+      - name: Detect dependency changes
+        id: changes
+        working-directory: ${{ matrix.game }}-server
+        run: |
+          if [[ -z "$(git status --porcelain)" ]]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Test updated game
+        if: steps.changes.outputs.changed == 'true'
+        working-directory: ${{ matrix.game }}-server
+        run: |
+          npm ci
+          npm test
+      - name: Start integration NATS
+        if: steps.changes.outputs.changed == 'true'
+        run: docker run -d --name perabel-test-nats -p 127.0.0.1:4222:4222 nats:2.11-alpine --auth perabel-ci-token
+      - name: Test independent replicas
+        if: steps.changes.outputs.changed == 'true'
+        working-directory: ${{ matrix.game }}-server
+        env:
+          NATS_TEST_SERVERS: nats://127.0.0.1:4222
+          NATS_TOKEN: perabel-ci-token
+        run: npm run test:nats
+      - name: Build updated image
+        if: steps.changes.outputs.changed == 'true'
+        working-directory: ${{ matrix.game }}-server
+        run: docker build -t perabel-game:sync .
+      - name: Commit and push tested dependency update
+        if: steps.changes.outputs.changed == 'true'
+        working-directory: ${{ matrix.game }}-server
+        env:
+          TARGET_BRANCH: ${{ matrix.branch }}
+          CORE_SHA: ${{ needs.resolve-core.outputs.sha }}
+          GH_TOKEN: ${{ secrets.GAME_CORE_SYNC_TOKEN }}
+        run: |
+          set -euo pipefail
+          git config user.name 'perabel-game-core-sync'
+          git config user.email 'perabel-game-core-sync@users.noreply.github.com'
+          git add -- package.json package-lock.json vendor/
+          if git diff --cached --quiet; then exit 0; fi
+          version=$(node -p "require('./package-lock.json').packages['node_modules/@perabel-hub/game-core'].version")
+          git commit -m "codex: game-core ${version} 의존성 자동 갱신" -m "game-core commit: $CORE_SHA"
+          # A concurrent human push must never be overwritten. Next sync retries.
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin "HEAD:refs/heads/$TARGET_BRANCH"
