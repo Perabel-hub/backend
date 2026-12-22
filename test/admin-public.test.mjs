@@ -43,7 +43,11 @@ test('guests can list rooms and all other packets are rejected before any handle
 test('guest connections have no auth timers, account replacement or recoveries and are removed on disconnect', async () => {
   const ws = Object.fromEntries(['ConnectedSocket','MessageBody','SubscribeMessage','WebSocketGateway','WebSocketServer'].map(name => [name, decorator]));
   const { RoomsGateway } = load('../src/rooms/rooms.gateway.ts', {
-    '@nestjs/websockets': ws, './guest-access.js': guest,
+    './socket-sessions.js': load('../src/rooms/socket-sessions.ts', {
+      './guest-access.js': load('../src/rooms/guest-access.ts', {}),
+    }),
+    './room-deadlines.js': load('../src/rooms/room-deadlines.ts', {}),
+    '@nestjs/websockets': ws,
     '../auth/backend-token-verifier.js': { BackendTokenVerifier: class {} },
     '../logging/communication-logger.service.js': { CommunicationLogger: class {} },
     './rooms.service.js': { RoomsService: class {} },
