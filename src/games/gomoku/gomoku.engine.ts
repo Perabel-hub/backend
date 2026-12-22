@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { GameRoom } from '../../rooms/room.types.js';
 import { isGomokuDoubleThree } from './gomoku-forbidden.js';
+import { hasPossibleFive } from './gomoku-draw.js';
 export class GomokuEngine {
     start(room: GameRoom) {
         room.gomoku = {
@@ -99,13 +100,16 @@ export class GomokuEngine {
                 return room;
             }
         }
-        if (g.moves.length === size * size) {
+        const full = g.moves.length === size * size;
+        if (full || !hasPossibleFive(g.board, size)) {
             g.endsAt = 0;
             g.phase = 'finished';
             g.finishedAt = Date.now();
             g.undoRequest = null;
             g.drawRequest = null;
-            g.result = '무승부 · 판이 가득 찼어요';
+            g.winnerId = null;
+            g.winningCells = [];
+            g.result = full ? '무승부 · 판이 가득 찼어요' : '무승부 · 양쪽 모두 오목을 완성할 수 없어요';
             g.turnId = '';
         }
         else {
