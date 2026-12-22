@@ -122,8 +122,21 @@ export class BoardEngine {
             g.board[35] = 'b';
             g.board[36] = 'w';
         }
-        if (type === 'go')
-            g.komi = 6.5;
+        if (type === 'go') {
+            g.komi = room.goKomi ?? 6.5;
+            g.handicap = room.goHandicap ?? 0;
+            g.turnSeconds = room.goTurnSeconds ?? 0;
+            const low = width === 9 ? 2 : 3, high = width - 1 - low, mid = Math.floor(width / 2);
+            const points = [[high,low],[low,high],[high,high],[low,low],[low,mid],[high,mid],[mid,low],[mid,high]];
+            if (g.handicap) {
+                const count = g.handicap;
+                const selected = points.slice(0, [5,7,9].includes(count) ? count - 1 : count);
+                if ([5,7,9].includes(count)) selected.push([mid,mid]);
+                for (const [x,y] of selected) g.board[y * width + x] = 'b';
+                g.turnId = g.players[1];
+            }
+            this.resetClock(g);
+        }
         g.positions = [key(g.board)];
         room.boardGame = g;
         this.refresh(g);
@@ -140,6 +153,15 @@ export class BoardEngine {
         for (const m of g.moves)
             chess.move({ from: square(m.from!), to: square(m.to!), ...(m.promotion ? { promotion: m.promotion } : {}) });
         return chess;
+    }
+    private resetClock(g: BoardState) {
+        if (g.type === 'go') g.endsAt = g.phase === 'playing' && g.turnSeconds ? Date.now() + g.turnSeconds * 1000 : 0;
+    }
+    advance(room: GameRoom) {
+        const g = room.boardGame;
+        if (g?.type === 'go' && g.phase === 'playing' && g.endsAt && Date.now() >= g.endsAt && !Object.keys(room.disconnected ?? {}).length)
+            this.finish(g, g.players.find(p => p !== g.turnId) ?? null, '시간 초과 · 상대 승리');
+        return room;
     }
     private refresh(g: BoardState) {
         if (g.phase !== 'playing') {
@@ -163,6 +185,7 @@ export class BoardEngine {
         g.turnId = '';
         g.finishedAt = Date.now();
         g.legalMoves = [];
+        if (g.type === 'go') { g.endsAt = 0; g.undoRequest = null; }
     }
     move(room: GameRoom, actor: string, data: Command) {
         const g = room.boardGame;
@@ -172,6 +195,25 @@ export class BoardEngine {
             throw new Error('상대방의 재접속을 기다리고 있어요.');
         if (data.moveNumber !== g.moves.length)
             throw new Error('최신 대국 상태를 확인해 주세요.');
+        if (g.type === 'go' && g.phase === 'playing' && g.endsAt && Date.now() >= g.endsAt) return this.advance(room);
+        if (g.type === 'go' && g.phase === 'playing' && ['undoRequest','undoAccept','undoReject'].includes(String(data.action))) {
+            if (data.action === 'undoRequest') {
+                if (!g.undoState || g.undoRequest) throw new Error('무르기를 요청할 수 없어요.');
+                g.undoRequest = { playerId: actor, moveNumber: g.moves.length };
+            } else {
+                if (!g.undoRequest || g.undoRequest.playerId === actor || !g.undoState) throw new Error('상대방의 무르기 요청을 확인해 주세요.');
+                if (data.action === 'undoAccept') {
+                    Object.assign(g, g.undoState);
+                    g.moves.pop();
+                    delete g.undoState;
+                    this.resetClock(g);
+                    this.refresh(g);
+                }
+                g.undoRequest = null;
+            }
+            g.id = randomUUID();
+            return room;
+        }
         if (g.phase === 'scoring') {
             if (data.action === 'resume') {
                 g.id = randomUUID();
@@ -181,6 +223,7 @@ export class BoardEngine {
                 g.scoringApproved = [];
                 delete g.score;
                 g.result = '';
+                this.resetClock(g);
                 this.refresh(g);
                 return room;
             }
@@ -189,7 +232,7 @@ export class BoardEngine {
                 g.id = randomUUID();
                 if (g.scoringApproved.length === 2) {
                     g.score = goScore(g);
-                    this.finish(g, g.score[0] === g.score[1] ? null : g.players[g.score[0] > g.score[1] ? 0 : 1], `계가 완료 · 흑 ${g.score[0]} / 백 ${g.score[1]} (덤 6.5집)`);
+                    this.finish(g, g.score[0] === g.score[1] ? null : g.players[g.score[0] > g.score[1] ? 0 : 1], `계가 완료 · 흑 ${g.score[0]} / 백 ${g.score[1]} (덤 ${g.komi ?? 6.5}집)`);
                 }
                 return room;
             }
@@ -204,6 +247,7 @@ export class BoardEngine {
             }
             throw new Error('사석을 표시하거나 계가에 동의해 주세요.');
         }
+        if (g.type === 'go' && g.undoRequest) throw new Error('무르기 요청에 먼저 응답해 주세요.');
         if (g.turnId !== actor)
             throw new Error('내 차례에 둘 수 있어요.');
         const move = g.legalMoves.find(m => data.pass === true ? m.pass === true : !m.pass && m.to === data.to && (m.from === undefined || m.from === data.from) && (!m.promotion || m.promotion === (data.promotion ?? 'q')));
@@ -220,6 +264,10 @@ export class BoardEngine {
             else
                 g.turnId = g.players[other];
             return room;
+        }
+        if (g.type === 'go') {
+            g.undoRequest = null;
+            g.undoState = { board: [...g.board], captures: [...g.captures], passes: g.passes, turnId: g.turnId, positions: [...(g.positions ?? [])] };
         }
         if (g.type === 'go' && !move.pass) {
             const placed = goPlacement(g, move.to!, side)!;
@@ -253,6 +301,7 @@ export class BoardEngine {
             else if (g.passes >= 2 || g.positions!.filter(p => p === position).length >= 3)
                 this.finish(g, null, '반복 또는 양쪽 한 수 쉼 · 무승부');
         }
+        this.resetClock(g);
         this.refresh(g);
         if (g.phase === 'playing' && g.type === 'janggi' && g.check && !g.legalMoves.length)
             this.finish(g, actor, '외통 · 승리');

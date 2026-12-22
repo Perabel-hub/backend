@@ -143,6 +143,7 @@ export class RoomsService {
         if (room?.gameType === 'gomoku' &&
             !Object.keys(room.disconnected ?? {}).length)
             this.gomokuEngine.advance(room);
+        if (room?.gameType === 'go' && !Object.keys(room.disconnected ?? {}).length) this.boardEngine.advance(room);
         if (!room ||
             !this.members(room).includes(id) ||
             (room.status === 'playing' &&
@@ -301,7 +302,7 @@ export class RoomsService {
             ...base,
             ...(summary ? {} : { chat, memberProfiles }),
             gomoku: !summary && gomoku ? { ...gomoku, serverNow: Date.now() } : null,
-            boardGame: !summary && boardGame ? (({ positions: _positions, fen: _fen, ...view }) => view)(boardGame) : null,
+            boardGame: !summary && boardGame ? (({ positions: _positions, fen: _fen, undoState: _undoState, ...view }) => ({ ...view, serverNow: Date.now(), canUndo: !!_undoState }))(boardGame) : null,
         };
     }
 
@@ -373,7 +374,7 @@ export class RoomsService {
         return room && !Object.keys(room.disconnected ?? {}).length
             ? room.gameType === 'gomoku'
                 ? this.gomokuEngine.advance(room)
-                : room
+                : this.boardEngine.advance(room)
             : undefined;
     }
 

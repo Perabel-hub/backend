@@ -33,6 +33,13 @@ export interface BoardState {
         number
     ];
     komi?: number;
+    handicap?: number;
+    turnSeconds?: number;
+    endsAt?: number;
+    pausedAt?: number | null;
+    pausedDurationMs?: number;
+    undoRequest?: { playerId: string; moveNumber: number } | null;
+    undoState?: { board: string[]; captures: [number, number]; passes: number; turnId: string; positions: string[] };
     deadStones?: number[];
     scoringApproved?: string[];
 }

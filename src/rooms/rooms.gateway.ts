@@ -116,6 +116,9 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
         gameType?: unknown;
         password?: unknown;
         boardSize?: unknown;
+        goHandicap?: unknown;
+        goKomi?: unknown;
+        goTurnSeconds?: unknown;
         gomokuTurnSeconds?: unknown;
         gomokuAllowUndo?: unknown;
         gomokuForbidDoubleThree?: unknown;
@@ -146,6 +149,9 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
             const room = this.roomsService.create(name, client.id, maxPlayers, data?.gameType, {
                 password: data?.password,
                 boardSize: data?.boardSize,
+                goHandicap: data?.goHandicap,
+                goKomi: data?.goKomi,
+                goTurnSeconds: data?.goTurnSeconds,
                 gomokuTurnSeconds: data?.gomokuTurnSeconds,
                 gomokuAllowUndo: data?.gomokuAllowUndo,
                 gomokuForbidDoubleThree: data?.gomokuForbidDoubleThree,

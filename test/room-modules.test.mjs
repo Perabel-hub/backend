@@ -81,3 +81,21 @@ test('disconnecting the replaced socket preserves the new session', () => {
   sessions.destroy();
   assert.deepEqual(sessions.presence().users, []);
 });
+
+test('go settings are host-only, validated atomically and affect the actual game', () => {
+  const service = new RoomsService();
+  const room = service.create('go', 'a', 4, 'go');
+  service.join(room.roomCode, 'b');
+  const settings = {name:'go',maxPlayers:4,boardSize:13,goHandicap:5,goKomi:0,goTurnSeconds:30};
+  assert.throws(()=>service.configureRoom(room.roomCode,'b',settings));
+  assert.throws(()=>service.configureRoom(room.roomCode,'a',{...settings,goHandicap:1}));
+  assert.equal(room.goHandicap,0);
+  service.configureRoom(room.roomCode,'a',settings);
+  service.start(room.roomCode,'a');
+  assert.equal(room.boardGame.width,13);
+  assert.equal(room.boardGame.board.filter(p=>p==='b').length,5);
+  assert.equal(room.boardGame.turnId,'b');
+  assert.equal(room.boardGame.komi,0);
+  assert.equal(room.boardGame.turnSeconds,30);
+  assert.throws(()=>service.configureRoom(room.roomCode,'a',settings));
+});

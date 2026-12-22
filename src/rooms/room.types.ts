@@ -34,6 +34,9 @@ export interface GameRoom {
     gomokuAllowUndo?: boolean;
     gomokuForbidDoubleThree?: boolean;
     boardSize?: number;
+    goHandicap?: number;
+    goKomi?: number;
+    goTurnSeconds?: number;
     hasPassword?: boolean;
     disconnected?: Record<string, number>;
 }

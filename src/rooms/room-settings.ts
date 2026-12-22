@@ -4,6 +4,9 @@ import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 export type InitialSettings = {
     password?: unknown;
     boardSize?: unknown;
+    goHandicap?: unknown;
+    goKomi?: unknown;
+    goTurnSeconds?: unknown;
     gomokuTurnSeconds?: unknown;
     gomokuAllowUndo?: unknown;
     gomokuForbidDoubleThree?: unknown;
@@ -40,17 +43,28 @@ export class RoomSettings {
         return value;
     }
 
+    private goSettings(settings: InitialSettings, room?: GameRoom) {
+        const goHandicap = settings.goHandicap === undefined ? room?.goHandicap ?? 0 : settings.goHandicap;
+        const goKomi = settings.goKomi === undefined ? room?.goKomi ?? 6.5 : settings.goKomi;
+        if (typeof goHandicap !== 'number' || ![0,2,3,4,5,6,7,8,9].includes(goHandicap)) throw new Error('접바둑은 없음 또는 2~9점으로 선택해 주세요.');
+        if (typeof goKomi !== 'number' || !Number.isFinite(goKomi) || goKomi < 0 || goKomi > 15 || !Number.isInteger(goKomi * 2)) throw new Error('덤은 0~15집, 0.5집 단위로 설정해 주세요.');
+        return { goHandicap, goKomi, goTurnSeconds: this.checkTurnSeconds(settings.goTurnSeconds === undefined ? room?.goTurnSeconds ?? 0 : settings.goTurnSeconds) };
+    }
+
     initialize(roomCode: string, gameType: GameRoom['gameType'], settings: InitialSettings) {
         const password = this.password(settings.password ?? '');
         const boardSize = this.checkSize(settings.boardSize ?? (gameType === 'go' ? 19 : 15));
+        if (gameType === 'go' && boardSize === 15) throw new Error('바둑판은 9, 13, 19줄만 지원해요.');
         const turnSeconds = this.checkTurnSeconds(settings.gomokuTurnSeconds ?? 60);
         const forbidDoubleThree = settings.gomokuForbidDoubleThree === undefined ? true : settings.gomokuForbidDoubleThree;
         if (typeof forbidDoubleThree !== 'boolean')
             throw new Error('3·3 금수 설정을 확인해 주세요.');
         const allowUndo = this.checkAllowUndo(settings.gomokuAllowUndo ?? false);
+        const go = this.goSettings(settings);
         if (password)
             this.passwords.set(roomCode, password);
         return {
+            ...go,
             gomokuAllowUndo: allowUndo,
             gomokuForbidDoubleThree: forbidDoubleThree,
             gomokuTurnSeconds: turnSeconds,
@@ -66,6 +80,9 @@ export class RoomSettings {
             maxPlayers?: unknown;
             password?: unknown;
             boardSize?: unknown;
+            goHandicap?: unknown;
+            goKomi?: unknown;
+            goTurnSeconds?: unknown;
             gomokuTurnSeconds?: unknown;
             gomokuAllowUndo?: unknown;
             gomokuForbidDoubleThree?: unknown;
@@ -96,6 +113,9 @@ export class RoomSettings {
             ? room.gomokuForbidDoubleThree ?? true : settings.gomokuForbidDoubleThree;
         if (typeof forbidDoubleThree !== 'boolean')
             throw new Error('3·3 금수 설정을 확인해 주세요.');
+        const go = this.goSettings(settings, room);
+        if (room.gameType === 'go' && settings.boardSize !== undefined && size === 15) throw new Error('바둑판은 9, 13, 19줄만 지원해요.');
+        Object.assign(room, go);
         if (password !== undefined) {
             if (password)
                 this.passwords.set(roomCode, password);
