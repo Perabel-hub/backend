@@ -1,0 +1,83 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { RoomsService } from '../dist/rooms/rooms.service.js';
+import { RoomDeadlines } from '../dist/rooms/room-deadlines.js';
+import { SocketSessions } from '../dist/rooms/socket-sessions.js';
+
+test('settings and credentials belong to one room and survive invalid updates', () => {
+  const service = new RoomsService();
+  const room = service.create('first', 'host', 4, 'gomoku', { password: 'first' });
+  const second = service.create('second', 'other', 4, 'go');
+  const settings = { name: 'renamed', maxPlayers: 4, password: 'second' };
+  assert.throws(() => service.configureRoom(room.roomCode, 'host', { ...settings, boardSize: 12 }));
+  assert.throws(() => service.join(room.roomCode, 'guest', 'second'));
+  service.join(room.roomCode, 'guest', 'first');
+  service.configureRoom(room.roomCode, 'host', settings);
+  assert.throws(() => service.join(room.roomCode, 'next', 'first'));
+  service.join(room.roomCode, 'next', 'second');
+  service.join(second.roomCode, 'next');
+  assert.equal(second.hasPassword, false);
+  assert.equal(room.name, 'renamed');
+});
+
+test('only the last returning player restarts the clock and restores seats and chat', t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const service = new RoomsService();
+  const room = service.create('room', 'a', 4, 'gomoku');
+  const code = room.roomCode;
+  service.join(code, 'b');
+  service.chat(code, 'a', 'hello');
+  service.start(code, 'a');
+  const deadline = room.gomoku.endsAt;
+  service.suspend(code, 'a');
+  t.mock.timers.tick(500);
+  service.suspend(code, 'b');
+  service.resume(code, 'a', 'new-a');
+  assert.equal(room.gomoku.endsAt, deadline);
+  t.mock.timers.tick(700);
+  service.resume(code, 'b', 'new-b');
+  assert.equal(room.gomoku.endsAt, deadline + 1200);
+  assert.deepEqual(room.gomokuSeats, ['new-a', 'new-b']);
+  assert.equal(room.chat[0].playerId, 'new-a');
+  assert.equal(room.hostId, 'new-a');
+});
+
+test('an old worker failure cannot replace the next turn timer', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
+  const room = { roomCode: 'one', gameType: 'gomoku', gomoku: { endsAt: 1010 } };
+  const calls = [];
+  let fail;
+  const service = {
+    findOne: () => room,
+    gameCommand: () => new Promise((_, reject) => { calls.push('advance'); fail = reject; }),
+  };
+  const deadlines = new RoomDeadlines(service, () => calls.push('retry'), () => {});
+  deadlines.schedule(room);
+  t.mock.timers.tick(10);
+  room.gomoku.endsAt = 4000;
+  deadlines.schedule(room);
+  fail(new Error('timeout'));
+  await Promise.resolve();
+  t.mock.timers.tick(1200);
+  assert.deepEqual(calls, ['advance']);
+  deadlines.destroy();
+  t.mock.timers.tick(4000);
+  assert.deepEqual(calls, ['advance']);
+});
+
+test('disconnecting the replaced socket preserves the new session', () => {
+  const sessions = new SocketSessions({}, { socket() {} });
+  const events = [];
+  const socket = id => ({
+    id, data: { userId: 'user', expiresAt: Date.now() + 60000, roomCode: id },
+    connected: true, use() {}, emit: event => events.push(event), disconnect() {},
+  });
+  const first = socket('first'), next = socket('next');
+  sessions.handleConnection(first);
+  sessions.handleConnection(next);
+  sessions.disconnect(first);
+  assert.deepEqual(events, ['auth:replaced']);
+  assert.deepEqual(sessions.presence().users.map(user => user.roomCode), ['next']);
+  sessions.destroy();
+  assert.deepEqual(sessions.presence().users, []);
+});

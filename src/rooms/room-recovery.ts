@@ -1,0 +1,74 @@
+import type { GameRoom } from './room.types.js';
+
+export class RoomRecovery {
+    private readonly pausedAt = new WeakMap<GameRoom, number>();
+
+    suspend(room: GameRoom, id: string, deadline: number) {
+        if (room.status === 'playing' &&
+            !Object.keys(room.disconnected ?? {}).length) {
+            const pausedAt = Date.now();
+            this.pausedAt.set(room, pausedAt);
+            if (room.gomoku?.phase === 'playing')
+                room.gomoku.pausedAt = pausedAt;
+        }
+        room.disconnected ??= {};
+        room.disconnected[id] = deadline;
+        return room;
+    }
+
+    resume(room: GameRoom | undefined, oldId: string, newId: string) {
+        if (!room ||
+            !room.disconnected?.[oldId] ||
+            room.disconnected[oldId] <= Date.now())
+            throw new Error('복귀 대기 시간이 지났어요.');
+        // Replace socket identity everywhere, including private poker maps and turn ownership.
+        const replace = (value: unknown): unknown => {
+            if (value === oldId)
+                return newId;
+            if (Array.isArray(value))
+                return value.map(replace);
+            if (value && typeof value === 'object')
+                return Object.fromEntries(Object.entries(value).map(([key, item]) => [
+                    key === oldId ? newId : key,
+                    replace(item),
+                ]));
+            return value;
+        };
+        room.players = room.players.map((id) => (id === oldId ? newId : id));
+        room.spectatorIds = room.spectatorIds.map((id) => id === oldId ? newId : id);
+        room.returnedIds = (room.returnedIds ?? []).map((id) => id === oldId ? newId : id);
+        room.readyPlayerIds = room.readyPlayerIds.map((id) => id === oldId ? newId : id);
+        if (room.hostId === oldId)
+            room.hostId = newId;
+        room.chat = room.chat.map((message) => ({
+            ...message,
+            playerId: message.playerId === oldId ? newId : message.playerId,
+        }));
+        room.memberProfiles = replace(room.memberProfiles ?? {}) as GameRoom['memberProfiles'];
+        room.gomokuSeats = replace(room.gomokuSeats) as GameRoom['gomokuSeats'];
+        room.disconnected = replace(room.disconnected) as Record<string, number>;
+        room.gomoku = replace(room.gomoku) as GameRoom['gomoku'];
+        room.poker = replace(room.poker) as GameRoom['poker'];
+        room.boardGame = replace(room.boardGame) as GameRoom['boardGame'];
+        delete room.disconnected![newId];
+        this.unpause(room);
+        return room;
+    }
+    unpause(room: GameRoom) {
+        if (Object.keys(room.disconnected ?? {}).length)
+            return;
+        const since = this.pausedAt.get(room);
+        if (since !== undefined && room.poker?.endsAt)
+            room.poker.endsAt += Date.now() - since;
+        if (since !== undefined && room.gomoku?.endsAt)
+            room.gomoku.endsAt += Date.now() - since;
+        if (room.gomoku) {
+            if (since !== undefined) {
+                const until = room.gomoku.finishedAt ?? Date.now();
+                room.gomoku.pausedDurationMs = (room.gomoku.pausedDurationMs ?? 0) + Math.max(0, until - since);
+            }
+            room.gomoku.pausedAt = null;
+        }
+        this.pausedAt.delete(room);
+    }
+}

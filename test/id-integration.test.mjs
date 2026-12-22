@@ -42,6 +42,12 @@ test('worker configuration fails closed and socket authentication accepts Snowfl
 function roomsService() {
   const emptyEngine = class { leave() {} view() { return {}; } };
   const { RoomsService } = load('../src/rooms/rooms.service.ts', {
+    './room-settings.js': load('../src/rooms/room-settings.ts'),
+    './room-recovery.js': load('../src/rooms/room-recovery.ts'),
+    './room-members.js': load('../src/rooms/room-members.ts', {
+      '../ids/snowflake.js': ids,
+      '../games/gomoku/gomoku-seats.js': load('../src/games/gomoku/gomoku-seats.ts'),
+    }),
     './game-snapshot.js': load('../src/rooms/game-snapshot.ts'),
     '../ids/snowflake.js': ids,
     '../games/gomoku/gomoku-seats.js': load('../src/games/gomoku/gomoku-seats.ts'),
@@ -77,8 +83,11 @@ test('kicked accounts cannot rejoin by room link or a new socket, even with the 
   const service = roomsService();
   const ws = Object.fromEntries(['ConnectedSocket','MessageBody','SubscribeMessage','WebSocketGateway','WebSocketServer'].map(name => [name, decorator]));
   const { RoomsGateway } = load('../src/rooms/rooms.gateway.ts', {
+    './socket-sessions.js': load('../src/rooms/socket-sessions.ts', {
+      './guest-access.js': load('../src/rooms/guest-access.ts', {}),
+    }),
+    './room-deadlines.js': load('../src/rooms/room-deadlines.ts', {}),
     '@nestjs/websockets': ws,
-    './guest-access.js': { allowGuestPacket() {} },
     '../auth/backend-token-verifier.js': { BackendTokenVerifier: class {} },
     '../logging/communication-logger.service.js': { CommunicationLogger: class {} },
     './rooms.service.js': { RoomsService: class {} },
