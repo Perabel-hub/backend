@@ -2,7 +2,7 @@
 
 `backend`는 Google 로그인·회원·인증 토큰·방·채팅·관전·Socket.IO를 처리합니다. 게임 시작·착수·기권·타이머 명령은 NATS를 통해 독립 게임 프로젝트로 전달합니다.
 
-게임 프로젝트: `gomoku-server`, `go-server`, `chess-server`, `janggi-server`, `othello-server`, `poker-server`.
+게임 프로젝트: `gomoku-server`, `go-server`, `chess-server`, `janggi-server`, `othello-server`.
 
 전체 실행·서비스 역할·NATS 연결·개별 배포·현재 상태 관리의 제한은 [MICROSERVICES.md](./MICROSERVICES.md)를 확인하세요.
 

@@ -9,7 +9,6 @@ export function gameState({ chat, memberProfiles, ...state }: GameRoom) {
 export function activeGame(room: GameRoom) {
     switch (room.gameType) {
         case 'gomoku': return room.gomoku;
-        case 'poker': return room.poker;
         default: return room.boardGame;
     }
 }
@@ -30,11 +29,6 @@ export function commitGame(room: GameRoom, updated: GameRoom, operation: GameOpe
             if (!updated.gomoku || !['playing', 'finished'].includes(updated.gomoku.phase))
                 throw invalid();
             room.gomoku = updated.gomoku;
-            break;
-        case 'poker':
-            if (!updated.poker || !['betting', 'reveal', 'finished'].includes(updated.poker.phase))
-                throw invalid();
-            room.poker = updated.poker;
             break;
         default:
             if (updated.boardGame?.type !== room.gameType ||

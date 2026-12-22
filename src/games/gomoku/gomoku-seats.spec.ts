@@ -54,8 +54,7 @@ describe('gomoku waiting-room seats', () => {
         service.changeRole(code, 'new-b', 'spectator');
         service.changeSeat(code, 'a', 2);
         expect(room.gomokuSeats).toEqual([null, 'a']);
-        const poker = service.create('poker', 'p', 4, 'poker');
-        expect(() => service.changeSeat(poker.roomCode, 'p', 1)).toThrow('오목');
+        expect(() => service.create('retired', 'p', 4, 'poker')).toThrow();
         expect(room.players).toEqual(['a']);
     });
     it('keeps a lone white seat through joins, departures, role changes and reconnects', () => {

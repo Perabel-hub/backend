@@ -130,20 +130,4 @@ describe('one-minute match recovery', () => {
         expect(r.gomoku!.winnerId).toBe('b');
         expect(r.gomoku!.phase).toBe('finished');
     });
-    it('preserves private poker maps and pauses its action deadline', () => {
-        vi.useFakeTimers();
-        vi.setSystemTime(1000);
-        const s = new RoomsService(), r = s.create('recover', 'a', 2);
-        s.join(r.roomCode, 'b');
-        s.start(r.roomCode, 'a');
-        const hand = [...r.poker!.hands.a], deadline = r.poker!.endsAt;
-        s.suspend(r.roomCode, 'a');
-        vi.advanceTimersByTime(20000);
-        expect(s.advance(r.roomCode)).toBeUndefined();
-        s.resume(r.roomCode, 'a', 'new');
-        expect(r.poker!.hands.new).toEqual(hand);
-        expect(r.poker!.hands.a).toBeUndefined();
-        expect(r.poker!.endsAt).toBe(deadline + 20000);
-        expect(s.view(r, 'b').poker!.hands.new).toEqual([null, null]);
-    });
 });

@@ -73,7 +73,7 @@ test('admin overview uses both guards and never returns room chat, cards, passwo
     './rooms.gateway.js': { RoomsGateway: class {} }, './rooms.service.js': { RoomsService: class {} },
   });
   assert.equal(applied[0], AccessTokenGuard); assert.equal(applied[1], guards.AdminGuard);
-  const room = { roomCode: 'ABC123', name: '한 판', gameType: 'poker', status: 'playing', players: ['p'], spectatorIds: ['s'], maxPlayer: 7, hasPassword: true, chat: ['private-chat'], password: 'private-password', poker: { phase: 'betting', deck: ['private-deck'] } };
+  const room = { roomCode: 'ABC123', name: '한 판', gameType: 'go', status: 'playing', players: ['p'], spectatorIds: ['s'], maxPlayer: 7, hasPassword: true, chat: ['private-chat'], password: 'private-password', boardGame: { phase: 'playing', positions: ['private-board'] } };
   const controller = new AdminController({ findAll: () => [room] }, { presence: () => ({ guests: 2, users: [{ userId: 'a', roomCode: null, connectedAt: 1 }] }) }, { adminAccounts: async () => ({ registeredUsers: 5, nicknames: { a: '관리자' } }) }, { isConnected: () => true });
   const overview = await controller.overview();
   assert.equal(overview.metrics.connections, 3); assert.equal(overview.metrics.playingRooms, 1);

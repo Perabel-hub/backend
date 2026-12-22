@@ -46,7 +46,7 @@ test('a game reply cannot overwrite membership, settings, profiles or chat', asy
   assert.equal(room.hostId, 'a');
   assert.deepEqual(room.players, ['a', 'b']);
   assert.equal(room.name, 'room');
-  assert.equal(room.poker, null);
+  assert.equal("poker" in room, false);
   assert.deepEqual(room.returnedIds, []);
   assert.equal(room.chat[0].text, 'hello');
   assert.equal(room.memberProfiles.a.name, 'Alice');
@@ -77,4 +77,16 @@ test('worker failures and mismatched replies leave the room intact and unlock re
   transport.request = execute;
   await start();
   assert.equal(room.status, 'playing');
+});
+
+test('retired game is rejected and duel seat order is passed to workers', async () => {
+  const service = new RoomsService();
+  assert.throws(() => service.create('retired', 'a', 8, 'poker'));
+  for (const type of GAME_TYPES) {
+    const { service, room, start } = setup(type);
+    service.changeSeat(room.roomCode, 'a', 2);
+    assert.deepEqual(room.players, ['b', 'a']);
+    await start();
+    assert.deepEqual(activeGame(room).players, ['b', 'a']);
+  }
 });

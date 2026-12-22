@@ -5,7 +5,6 @@ import { activeGame, commitGame, gameState } from './game-snapshot.js';
 import { syncGomokuSeats } from '../games/gomoku/gomoku-seats.js';
 import type { GameRoom } from './room.types.js';
 import { GomokuEngine } from '../games/gomoku/gomoku.engine.js';
-import { PokerEngine } from '../games/poker/poker.engine.js';
 import { Injectable, Optional } from '@nestjs/common';
 import { BoardEngine } from '../games/board/board.engine.js';
 import { isBoardGame, isGameType } from '../games/catalog.js';
@@ -16,7 +15,6 @@ import { nextSnowflakeId } from '../ids/snowflake.js';
 export class RoomsService {
     private readonly boardEngine = new BoardEngine();
     private readonly inFlight = new Set<string>();
-    private readonly engine = new PokerEngine();
     private readonly gomokuEngine = new GomokuEngine();
     // Account IDs are never included in room views or worker snapshots.
     private readonly kickedAccounts = new Map<string, Set<string>>();
@@ -69,7 +67,6 @@ export class RoomsService {
             });
             case 'gomokuUndo': return service.gomokuUndo(room.roomCode, actor, data as Parameters<GomokuEngine['undo']>[2]);
             case 'gomokuDraw': return service.gomokuDraw(room.roomCode, actor, data as Parameters<GomokuEngine['draw']>[2]);
-            case 'pokerAction': return service.pokerAction(room.roomCode, actor, data as Parameters<PokerEngine['action']>[2]);
             case 'boardMove': return service.boardEngine.move(room, actor, data as Parameters<BoardEngine['move']>[2]);
             case 'boardResign': return service.boardEngine.resign(room, actor, data as {
                 id?: unknown;
@@ -163,17 +160,6 @@ export class RoomsService {
         return this.settings.configure(this.member(roomCode, actor), actor, value);
     }
 
-    pokerAction(code: string, actor: string, data: {
-        id?: unknown;
-        action?: unknown;
-        amount?: unknown;
-    }) {
-        const room = this.member(code, actor);
-        if (room.gameType !== 'poker')
-            throw new Error('홀덤 방이 아니에요.');
-        roster.assertConnected(room);
-        return this.engine.action(room, actor, data);
-    }
 
     updateMemberProfile(roomCode: string, actor: string, value: unknown, trusted = false) {
         return roster.updateMemberProfile(this.member(roomCode, actor), actor, value, trusted);
@@ -224,7 +210,7 @@ export class RoomsService {
         throw new Error('방 코드를 생성하지 못했어요. 다시 시도해 주세요.');
     }
 
-    create(name: string, hostId: string, maxPlayer: number, gameType: unknown = 'poker', settings: InitialSettings = {}): GameRoom {
+    create(name: string, hostId: string, maxPlayer: number, gameType: unknown = 'gomoku', settings: InitialSettings = {}): GameRoom {
         if (!isGameType(gameType))
             throw new Error('지원하지 않는 게임이에요.');
         const roomCode = this.generateRoomCode();
@@ -245,7 +231,6 @@ export class RoomsService {
             readyPlayerIds: [],
             gameType,
             gomoku: null,
-            poker: null,
         };
         syncGomokuSeats(room);
         this.rooms.set(room.roomCode, room);
@@ -308,17 +293,13 @@ export class RoomsService {
             this.gomokuEngine.leave(room, playerId);
         else if (isBoardGame(room.gameType))
             this.boardEngine.leave(room, playerId);
-        else
-            this.engine.leave(room, playerId);
         return this.reconcileReturns(room);
     }
-    // Every response hides hole cards and the deck through the poker projection.
     view(room: GameRoom, viewerId?: string, summary = false) {
-        const { poker: _poker, gomoku, boardGame, chat, memberProfiles, ...base } = room;
+        const { gomoku, boardGame, chat, memberProfiles, ...base } = room;
         return {
             ...base,
             ...(summary ? {} : { chat, memberProfiles }),
-            ...this.engine.view(room, viewerId, summary),
             gomoku: !summary && gomoku ? { ...gomoku, serverNow: Date.now() } : null,
             boardGame: !summary && boardGame ? (({ positions: _positions, fen: _fen, ...view }) => view)(boardGame) : null,
         };
@@ -357,8 +338,6 @@ export class RoomsService {
             this.gomokuEngine.start(room);
         else if (isBoardGame(room.gameType))
             this.boardEngine.start(room);
-        else
-            this.engine.start(room);
         return room;
     }
 
@@ -373,7 +352,6 @@ export class RoomsService {
             delete room.gomokuSeats;
             room.spectatorIds.push(...room.players.splice(this.capacity(room)));
             room.readyPlayerIds = [];
-            room.poker = null;
             room.gomoku = null;
             room.boardGame = null;
         }
@@ -383,7 +361,6 @@ export class RoomsService {
 
     private clearGame(room: GameRoom) {
         room.boardGame = null;
-        room.poker = null;
         room.gomoku = null;
         room.status = 'watting';
         room.readyPlayerIds = [];
@@ -396,7 +373,7 @@ export class RoomsService {
         return room && !Object.keys(room.disconnected ?? {}).length
             ? room.gameType === 'gomoku'
                 ? this.gomokuEngine.advance(room)
-                : isBoardGame(room.gameType) ? room : this.engine.advance(room)
+                : room
             : undefined;
     }
 

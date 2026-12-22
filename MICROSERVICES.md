@@ -10,7 +10,6 @@
 | `chess-server` | 체스 합법 이동·체크·체크메이트·무승부 | `boardMove`, `boardResign` |
 | `janggi-server` | 장기 이동·장군·궁성·빅장 | `boardMove`, `boardResign` |
 | `othello-server` | 오델로 뒤집기·자동 패스·승패 | `boardMove`, `boardResign` |
-| `poker-server` | 기존 홀덤 베팅·라운드·정산 | `pokerAction` |
 
 각 게임은 자체 `package.json`, lockfile, TypeScript 설정, `src/main.ts`, 테스트, Dockerfile, Compose, CI를 가집니다. 다른 프로젝트의 소스나 `node_modules`를 참조하지 않습니다. 체스의 `chess.js` 의존성은 게임 프로젝트 중 `chess-server`에만 필요합니다. 중앙 backend에 남아 있는 기존 엔진은 현재 방 이탈·화면 필터링·재접속 처리와 테스트에서도 사용합니다.
 
@@ -18,7 +17,7 @@
 
 ## 전체 실행
 
-배포 컴퓨터에서도 다음 프로젝트를 형제 디렉터리로 준비합니다: `backend`, `gomoku-server`, `go-server`, `chess-server`, `janggi-server`, `othello-server`, `poker-server`.
+배포 컴퓨터에서도 다음 프로젝트를 형제 디렉터리로 준비합니다: `backend`, `gomoku-server`, `go-server`, `chess-server`, `janggi-server`, `othello-server`.
 
 1. `backend/.env.example`을 `.env`로 복사하고 MongoDB·JWT·Google 설정을 입력합니다.
 2. `NATS_TOKEN`에 충분히 긴 임의 문자열을 설정합니다. JWT 비밀키와 다른 값을 사용합니다.
@@ -120,13 +119,12 @@ npm run test:nats
 | `perabel-chess` | `~/chess-server` | `chess-server` |
 | `perabel-janggi` | `~/janggi-server` | `janggi-server` |
 | `perabel-othello` | `~/othello-server` | `othello-server` |
-| `perabel-poker` | `~/poker-server` | `poker-server` |
 
 VM에는 최신 Docker Compose v2(`--wait` 지원), Git, `flock`이 필요합니다. `~/backend/.env`를 준비하고 중앙 NATS를 먼저 실행합니다. 비공개 저장소는 아래처럼 VM에서 접근 권한을 설정해 최초 clone합니다. 공개 저장소는 게임의 첫 자동 배포 때 clone할 수 있습니다.
 
 ```bash
 # GCP VM의 Bash에서 실행합니다. GitHub 저장소를 읽을 권한이 필요합니다.
-for game in gomoku go chess janggi othello poker; do
+for game in gomoku go chess janggi othello; do
   git clone "git@github.com:Perabel-hub/perabel-${game}.git" "${HOME}/${game}-server"
 done
 cd ~/backend

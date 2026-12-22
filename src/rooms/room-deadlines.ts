@@ -20,7 +20,7 @@ export class RoomDeadlines {
         const code = room.roomCode;
         this.cancel(code);
         if (this.stopped || Object.keys(room.disconnected ?? {}).length) return;
-        const endsAt = room.gameType === 'gomoku' ? room.gomoku?.endsAt : room.poker?.endsAt;
+        const endsAt = room.gomoku?.endsAt;
         if (!endsAt) return;
         const timer = setTimeout(() => void this.advance(room), Math.max(1, endsAt - Date.now()));
         timer.unref();

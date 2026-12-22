@@ -1,5 +1,4 @@
 import type { GomokuState } from '../games/gomoku/gomoku.types.js';
-import type { PokerState } from '../games/poker/poker.types.js';
 import type { GameType } from '../games/catalog.js';
 import type { BoardState } from '../games/board/board.types.js';
 export interface GameRoom {
@@ -30,7 +29,6 @@ export interface GameRoom {
         string | null
     ];
     gomoku?: GomokuState | null;
-    poker: PokerState | null;
     returnedIds?: string[];
     gomokuTurnSeconds?: number;
     gomokuAllowUndo?: boolean;

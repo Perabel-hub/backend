@@ -400,15 +400,6 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
         return this.gameAction(client, 'gomokuDraw', data);
     }
 
-    @SubscribeMessage('poker:action')
-    pokerAction(@ConnectedSocket() client: Socket, @MessageBody() data: {
-        id?: unknown;
-        action?: unknown;
-        amount?: unknown;
-    }) {
-        return this.gameAction(client, 'pokerAction', data);
-    }
-
     @SubscribeMessage('board:move')
     boardMove(@ConnectedSocket() client: Socket, @MessageBody() data: unknown) {
         return this.gameAction(client, 'boardMove', data);

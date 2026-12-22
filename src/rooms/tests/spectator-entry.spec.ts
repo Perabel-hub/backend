@@ -1,5 +1,5 @@
 import { RoomsService } from '../rooms.service.js';
-function match(gameType: 'gomoku' | 'poker' = 'gomoku', password = '') {
+function match(gameType: 'gomoku' | 'go' = 'gomoku', password = '') {
     const service = new RoomsService();
     const room = service.create('match', 'black', 4, gameType, { password });
     service.join(room.roomCode, 'white', password);
@@ -41,16 +41,12 @@ describe('spectators joining an ongoing match', () => {
         expect(() => s.join(code, 'overflow', 'secret')).toThrow('가득');
         expect(r.players).toHaveLength(2);
     });
-    it('never exposes private poker hands or changes active poker players', () => {
-        const { service: s, room: r, code } = match('poker');
-        const game = structuredClone(r.poker);
+    it('preserves board state for spectators and hides private position history', () => {
+        const { service: s, room: r, code } = match('go');
+        const game = structuredClone(r.boardGame);
         s.join(code, 'watcher');
-        expect(r.poker).toEqual(game);
-        const view = s.view(r, 'watcher');
-        expect(Object.values(view.poker!.hands)
-            .flat()
-            .every((card) => card === null)).toBe(true);
-        expect(view.poker).not.toHaveProperty('deck');
+        expect(r.boardGame).toEqual(game);
+        expect(s.view(r, 'watcher').boardGame).not.toHaveProperty('positions');
     });
 });
 describe('room member profiles', () => {

@@ -21,7 +21,7 @@ export class RoomRecovery {
             !room.disconnected?.[oldId] ||
             room.disconnected[oldId] <= Date.now())
             throw new Error('복귀 대기 시간이 지났어요.');
-        // Replace socket identity everywhere, including private poker maps and turn ownership.
+        // Replace socket identity everywhere, including turn ownership.
         const replace = (value: unknown): unknown => {
             if (value === oldId)
                 return newId;
@@ -48,7 +48,6 @@ export class RoomRecovery {
         room.gomokuSeats = replace(room.gomokuSeats) as GameRoom['gomokuSeats'];
         room.disconnected = replace(room.disconnected) as Record<string, number>;
         room.gomoku = replace(room.gomoku) as GameRoom['gomoku'];
-        room.poker = replace(room.poker) as GameRoom['poker'];
         room.boardGame = replace(room.boardGame) as GameRoom['boardGame'];
         delete room.disconnected![newId];
         this.unpause(room);
@@ -58,8 +57,6 @@ export class RoomRecovery {
         if (Object.keys(room.disconnected ?? {}).length)
             return;
         const since = this.pausedAt.get(room);
-        if (since !== undefined && room.poker?.endsAt)
-            room.poker.endsAt += Date.now() - since;
         if (since !== undefined && room.gomoku?.endsAt)
             room.gomoku.endsAt += Date.now() - since;
         if (room.gomoku) {

@@ -129,11 +129,10 @@ describe('Gomoku', () => {
         service.start(room.roomCode, 'a');
         expect(() => service.selectGame(room.roomCode, 'a', 'poker')).toThrow();
         expect(() => service.reset(room.roomCode, 'a')).toThrow();
-        expect(() => service.pokerAction(room.roomCode, 'a', {})).toThrow();
         service.reset(room.roomCode, 'a', true);
-        service.selectGame(room.roomCode, 'a', 'poker');
+        service.selectGame(room.roomCode, 'a', 'go');
         expect(room.gomoku).toBeNull();
         service.start(room.roomCode, 'a');
-        expect(room.poker).toBeTruthy();
+        expect(room.boardGame).toBeTruthy();
     });
 });

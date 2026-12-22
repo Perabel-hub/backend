@@ -53,8 +53,6 @@ jobs:
             branch: master
           - game: othello
             branch: master
-          - game: poker
-            branch: master
     steps:
       - uses: actions/checkout@v4
         with:

@@ -20,7 +20,7 @@ CI, deploy.sh, test/deploy.test.mjs와 이 workflow의 matrix를 함께 변경�
 2. GitHub에서 fine-grained personal access token 또는 GitHub App 기반 토큰을 준비한다.
    사용자 지정 PAT 방식은 Perabel-hub가 resource owner이며 backend, game-core,
    perabel-go, perabel-gomoku, perabel-chess, perabel-janggi, perabel-othello,
-   perabel-poker 8개 저장소에 접근 가능해야 한다. Contents: Read and write를 부여한다.
+   7개 저장소에 접근 가능해야 한다. Contents: Read and write를 부여한다.
    조직 승인 정책과 브랜치 보호 규칙을 확인한다.
 3. backend와 game-core의 Settings > Secrets and variables > Actions에
    동일한 이름 GAME_CORE_SYNC_TOKEN으로 등록한다 (조직 secret의 접근 범위로 지정해도 된다).

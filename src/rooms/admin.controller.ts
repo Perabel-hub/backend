@@ -25,7 +25,7 @@ export class AdminController {
       players: room.players.length, spectators: room.spectatorIds.length,
       capacity: room.maxPlayer, locked: !!room.hasPassword,
       disconnected: Object.keys(room.disconnected ?? {}).length,
-      phase: room.gomoku?.phase ?? room.boardGame?.phase ?? room.poker?.phase ?? null,
+      phase: room.gomoku?.phase ?? room.boardGame?.phase ?? null,
     }));
     const memory = process.memoryUsage();
     return {
@@ -38,7 +38,7 @@ export class AdminController {
         spectators: rooms.reduce((sum, room) => sum + room.spectators, 0),
         disconnected: rooms.reduce((sum, room) => sum + room.disconnected, 0),
       },
-      games: ['gomoku', 'go', 'chess', 'janggi', 'othello', 'poker'].map(gameType => ({
+      games: ['gomoku', 'go', 'janggi', 'chess', 'othello'].map(gameType => ({
         gameType, rooms: rooms.filter(room => room.gameType === gameType).length,
         players: rooms.filter(room => room.gameType === gameType).reduce((sum, room) => sum + room.players, 0),
       })),

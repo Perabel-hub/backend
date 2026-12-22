@@ -62,7 +62,3 @@ services:
     <<: *worker
     image: perabel-othello:local
     build: ../othello-server
-  poker-server:
-    <<: *worker
-    image: perabel-poker:local
-    build: ../poker-server

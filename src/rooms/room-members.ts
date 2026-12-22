@@ -33,7 +33,7 @@ export function updateMemberProfile(room: GameRoom, actor: string, value: unknow
 export function chat(room: GameRoom, playerId: string, value: unknown, finished: boolean, clientMessageId?: unknown) {
     const { roomCode } = room;
     if (room.status !== 'watting' &&
-        !(room.status === 'playing' && room.gameType !== 'poker') &&
+        !(room.status === 'playing') &&
         !(finished && room.returnedIds?.includes(playerId)))
         throw new Error('대기방에서 대화할 수 있어요.');
     if (typeof value !== 'string')
@@ -73,7 +73,7 @@ export function members(room: GameRoom) {
 }
 
 export function capacity(room: GameRoom) {
-    return Math.min(room.gameType === 'poker' ? 7 : 2, room.maxPlayer);
+    return Math.min(2, room.maxPlayer);
 }
 
 export function changeRole(room: GameRoom, actor: string, role: unknown, target: unknown = actor, seat?: unknown) {
@@ -87,7 +87,7 @@ export function changeRole(room: GameRoom, actor: string, role: unknown, target:
     if (role !== 'player' && role !== 'spectator')
         throw new Error('잘못된 역할이에요.');
     if (seat !== undefined) {
-        if (role !== 'player' || room.gameType !== 'gomoku' || (seat !== 1 && seat !== 2) || room.players.includes(playerId))
+        if (role !== 'player' || (seat !== 1 && seat !== 2) || room.players.includes(playerId))
             throw new Error('참가할 빈자리를 선택해 주세요.');
         syncGomokuSeats(room);
         if (room.gomokuSeats![seat - 1])
@@ -110,8 +110,8 @@ export function changeRole(room: GameRoom, actor: string, role: unknown, target:
 }
 
 export function changeSeat(room: GameRoom, actor: string, seat: unknown, target: unknown = actor) {
-    if (room.status !== 'watting' || room.gameType !== 'gomoku')
-        throw new Error('오목 대기방에서만 자리를 바꿀 수 있어요.');
+    if (room.status !== 'watting')
+        throw new Error('대기방에서만 자리를 바꿀 수 있어요.');
     assertConnected(room);
     if (seat !== 1 && seat !== 2)
         throw new Error('1번 또는 2번 자리를 선택해 주세요.');
