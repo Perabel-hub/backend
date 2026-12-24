@@ -16,7 +16,7 @@ npm run build
 npm run start:dev
 
 # 형제 디렉터리에 독립 게임 프로젝트가 준비된 경우 전체 스택 실행
-docker compose up -d --build
+bash scripts/compose-build.sh up -d --build
 ```
 
 중앙 서버의 개발 포트는 3001입니다. 프론트는 `AUTH_API_URL=http://localhost:3001`, `NEXT_PUBLIC_PERABEL_SERVER_URL=http://localhost:3001`을 사용합니다. 운영의 `api.perabel.net`, `game.perabel.net`는 모두 같은 backend를 가리킵니다.

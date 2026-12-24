@@ -75,4 +75,4 @@ services:
 
 secrets:
   game_core_token:
-    file: ${GAME_CORE_TOKEN_FILE:-${HOME}/.config/perabel/game-core-token}
+    environment: GAME_CORE_READ_TOKEN

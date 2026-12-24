@@ -18,7 +18,7 @@ unset token
 printf '\n'
 ```
 
-Compose는 이 파일을 Docker BuildKit secret으로 전달한다. 다른 파일 위치가 필요하면 GAME_CORE_TOKEN_FILE에 경로만 설정한다. 로컬 npm ci는 Git Credential Manager 또는 GitHub 읽기 권한이 있는 Git 인증으로 설치한다.
+중앙 배포는 `bash scripts/compose-build.sh up -d --build`를 사용한다. 이 스크립트는 VM의 토큰 파일을 읽어 Compose 호스트의 GAME_CORE_READ_TOKEN 환경 변수로 전달하고, BuildKit secret으로만 제공한다. 기존 환경 변수가 있으면 우선 사용한다. Docker Bake에 외부 파일 읽기 권한을 추가할 필요가 없다. 다른 파일 위치가 필요하면 GAME_CORE_TOKEN_FILE에 경로만 설정한다. 로컬 npm ci는 Git Credential Manager 또는 GitHub 읽기 권한이 있는 Git 인증으로 설치한다.
 
 ## 자동 동기화
 

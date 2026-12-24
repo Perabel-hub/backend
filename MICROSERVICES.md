@@ -25,7 +25,7 @@
 
 ```powershell
 docker compose config --quiet
-docker compose up -d --build
+bash scripts/compose-build.sh up -d --build
 docker compose ps
 docker compose logs -f backend gomoku-server
 ```
@@ -68,10 +68,11 @@ NATS_TOKEN=중앙과_같은_토큰
 
 ```powershell
 # 예: 별도 컴퓨터의 go-server 디렉터리
+# Set GAME_CORE_READ_TOKEN in the host environment before building.
 docker compose up -d --build
 
 # 아래 두 명령은 전체 스택을 관리하는 backend 디렉터리에서 실행
-docker compose up -d --build --no-deps gomoku-server
+bash scripts/compose-build.sh up -d --build --no-deps gomoku-server
 docker compose up -d --scale gomoku-server=3
 ```
 
@@ -131,7 +132,7 @@ cd ~/backend
 docker compose up -d nats
 ```
 
-각 게임의 배포 스크립트는 `~/backend/docker-compose.yaml`과 `~/backend/.env`를 지정해 `docker compose up -d --build --no-deps --wait`를 해당 서비스 하나에만 실행합니다. 게임별 standalone Compose는 자동 배포에서 사용하지 않습니다.
+각 게임의 배포 스크립트는 `~/backend/docker-compose.yaml`과 `~/backend/.env`를 지정해 `bash scripts/compose-build.sh up -d --build --no-deps --wait`를 해당 서비스 하나에만 실행합니다. 게임별 standalone Compose는 자동 배포에서 사용하지 않습니다.
 
 GitHub Actions의 동시 실행 제어는 저장소별로 적용되므로, backend와 게임 배포는 VM의 `~/.perabel-deploy.lock`을 추가로 공유합니다. backend의 잠금 추가 워크플로도 함께 push해야 교차 저장소 배포가 순서대로 실행됩니다.
 

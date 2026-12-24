@@ -18,6 +18,14 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify deployment secret handling
+        run: node --test test/compose-build.test.mjs
       - name: Configure SSH
         env:
           SSH_PRIVATE_KEY: ${{ secrets.GCP_SSH_KEY }}
@@ -59,7 +67,7 @@ jobs:
             git fetch origin master
             git reset --hard origin/master
 
-            docker compose up -d --build --remove-orphans
+            bash scripts/compose-build.sh up -d --build --remove-orphans
 
             docker compose ps
           EOF
