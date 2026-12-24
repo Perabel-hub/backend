@@ -24,12 +24,15 @@ describe('server-authoritative board games', () => {
         service.start(room.roomCode, 'a');
         expect(room.boardGame!.id).not.toBe(g.id);
     });
-    it('chess rejects self-check and illegal moves and detects Fool’s Mate', () => {
+    it('chess allows an exposed king until it is captured', () => {
         const { room, g, engine } = match('chess');
         expect(g.legalMoves).toHaveLength(20);
         expect(() => engine.move(room, 'a', { id: g.id, moveNumber: 0, from: 60, to: 44 })).toThrow();
         for (const [actor, from, to] of [['a', 53, 45], ['b', 12, 28], ['a', 54, 38], ['b', 3, 39]] as const)
             engine.move(room, actor, { id: g.id, moveNumber: g.moves.length, from, to });
+        expect(g.phase).toBe('playing');
+        engine.move(room, 'a', { id: g.id, moveNumber: 4, from: 48, to: 40 });
+        engine.move(room, 'b', { id: g.id, moveNumber: 5, from: 39, to: 60 });
         expect(g.phase).toBe('finished');
         expect(g.winnerId).toBe('b');
     });

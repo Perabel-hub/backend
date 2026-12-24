@@ -11,7 +11,7 @@
 | `janggi-server` | 장기 이동·장군·궁성·빅장 | `boardMove`, `boardResign` |
 | `othello-server` | 오델로 뒤집기·자동 패스·승패 | `boardMove`, `boardResign` |
 
-각 게임은 자체 `package.json`, lockfile, TypeScript 설정, `src/main.ts`, 테스트, Dockerfile, Compose, CI를 가집니다. 다른 프로젝트의 소스나 `node_modules`를 참조하지 않습니다. 체스의 `chess.js` 의존성은 게임 프로젝트 중 `chess-server`에만 필요합니다. 중앙 backend에 남아 있는 기존 엔진은 현재 방 이탈·화면 필터링·재접속 처리와 테스트에서도 사용합니다.
+각 게임은 자체 `package.json`, lockfile, TypeScript 설정, `src/main.ts`, 테스트, Dockerfile, Compose, CI를 가집니다. 다른 프로젝트의 소스나 `node_modules`를 참조하지 않습니다. 체스는 킹을 실제로 포획할 때 승리합니다. 워커의 `src/chess/king-capture.ts`와 중앙 테스트용 `src/games/board/king-capture.ts`의 판정은 동일하게 유지합니다. 중앙 backend에 남아 있는 기존 엔진은 현재 방 이탈·화면 필터링·재접속 처리와 테스트에서도 사용합니다.
 
 기존 단일 `game-server` 프로젝트는 실행·빌드 경로에서 제외했습니다. 이 작업 전의 커밋되지 않은 변경과 Git 이력은 작업 공간의 `_archive/game-server`에 보관합니다. 보관본은 실행하지 않으며 새 프로젝트나 배포 환경으로 복사할 필요가 없습니다. 원격 GitHub 저장소는 이 작업에서 생성·삭제·푸시하지 않습니다.
 

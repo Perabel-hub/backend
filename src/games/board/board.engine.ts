@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { Chess, type Square } from 'chess.js';
+import { startChess, playChess } from './king-capture.js';
 import type { GameRoom } from '../../rooms/room.types.js';
 import { isBoardGame } from '../catalog.js';
-import type { BoardMove, BoardState } from './board.types.js';
+import type { BoardState } from './board.types.js';
 import { initialJanggi, janggiCheck, janggiMoves, facingKings } from './janggi.js';
 type Command = {
     id?: unknown;
@@ -14,8 +14,6 @@ type Command = {
     action?: unknown;
 };
 const key = (b: string[]) => b.map(v => v || '.').join('');
-const square = (i: number) => `${'abcdefgh'[i % 8]}${8 - Math.floor(i / 8)}` as Square;
-const index = (s: string) => (8 - Number(s[1])) * 8 + 'abcdefgh'.indexOf(s[0]);
 const directions = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 function neighbours(i: number, width: number) {
     const x = i % width, y = Math.floor(i / width);
@@ -110,10 +108,7 @@ export class BoardEngine {
             throw new Error('2인 보드게임 설정을 확인해 주세요.');
         const type = room.gameType, width = type === 'janggi' ? 9 : type === 'go' ? (room.boardSize === 15 ? 19 : room.boardSize ?? 19) : 8, height = type === 'janggi' ? 10 : width;
         const g: BoardState = { id: randomUUID(), type, phase: 'playing', players: [...room.players], width, height, board: Array<string>(width * height).fill(''), moves: [], turnId: room.players[0], winnerId: null, result: '', startedAt: Date.now(), finishedAt: null, legalMoves: [], passes: 0, captures: [0, 0] };
-        if (type === 'chess') {
-            const chess = new Chess();
-            this.syncChess(g, chess);
-        }
+        if (type === 'chess') startChess(g);
         if (type === 'janggi')
             g.board = initialJanggi();
         if (type === 'othello') {
@@ -137,22 +132,10 @@ export class BoardEngine {
             }
             this.resetClock(g);
         }
-        g.positions = [key(g.board)];
+        if (type !== 'chess') g.positions = [key(g.board)];
         room.boardGame = g;
         this.refresh(g);
         return room;
-    }
-    private syncChess(g: BoardState, chess: Chess) {
-        g.board = chess.board().flat().map(p => p ? (p.color === 'w' ? p.type.toUpperCase() : p.type) : '');
-        g.fen = chess.fen();
-        g.check = chess.isCheck();
-        g.legalMoves = chess.moves({ verbose: true }).map(m => ({ from: index(m.from), to: index(m.to), ...(m.promotion ? { promotion: m.promotion } : {}) }));
-    }
-    private chess(g: BoardState) {
-        const chess = new Chess();
-        for (const m of g.moves)
-            chess.move({ from: square(m.from!), to: square(m.to!), ...(m.promotion ? { promotion: m.promotion } : {}) });
-        return chess;
     }
     private resetClock(g: BoardState) {
         if (g.type === 'go') g.endsAt = g.phase === 'playing' && g.turnSeconds ? Date.now() + g.turnSeconds * 1000 : 0;
@@ -255,14 +238,10 @@ export class BoardEngine {
             throw new Error('둘 수 없는 위치예요.');
         const side = g.players.indexOf(actor), other = 1 - side, wasFacing = g.type === 'janggi' && facingKings(g.board);
         if (g.type === 'chess') {
-            const chess = this.chess(g);
-            chess.move({ from: square(move.from!), to: square(move.to!), ...(move.promotion ? { promotion: move.promotion } : {}) });
-            g.moves.push(move);
-            this.syncChess(g, chess);
-            if (chess.isGameOver())
-                this.finish(g, chess.isCheckmate() ? actor : null, chess.isCheckmate() ? '체크메이트' : '무승부');
-            else
-                g.turnId = g.players[other];
+            const outcome = playChess(g, move);
+            if (outcome === 'win') this.finish(g, actor, '킹 포획 · 승리');
+            else if (outcome === 'draw') this.finish(g, null, '무승부');
+            else g.turnId = g.players[other];
             return room;
         }
         if (g.type === 'go') {

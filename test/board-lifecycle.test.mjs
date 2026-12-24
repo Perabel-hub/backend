@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { boardLifecycle } from '../dist/rooms/board-lifecycle.js';
+import { boardLifecycle, boardView } from '../dist/rooms/board-lifecycle.js';
 import { initialJanggi } from '../dist/games/board/janggi.js';
 
 const create = type => {
@@ -78,4 +78,26 @@ test('unlimited clock does not schedule timeout',async()=>{
   assert.equal(g.endsAt,undefined);
   g=await h.send('advance','');
   assert.equal(g.phase,'playing');
+});
+
+test('all 16 Janggi formation pairs use player perspective and stay private until kickoff', async () => {
+  const patterns = ['ENNE', 'NENE', 'ENEN', 'NEEN'];
+  const rank = (game, cells) => cells.map(i => game.board[i]).join('').toUpperCase();
+  for (let a = 0; a < 4; a++) for (let b = 0; b < 4; b++) {
+    const h = create('janggi');
+    await h.send('start');
+    const han = [7,6,2,1], cho = [82,83,87,88];
+    const first = await h.send('boardMove','b',{action:'setup',formation:b});
+    assert.equal(rank(boardView(first,'b'),han), patterns[b]);
+    assert.equal(rank(boardView(first,'a'),han), patterns[3]);
+    assert.equal(rank(boardView(first,'watcher'),han), patterns[3]);
+    assert.equal(first.endsAt,undefined);
+    assert.deepEqual(first.legalMoves,[]);
+    const both = await h.send('boardMove','a',{action:'setup',formation:a});
+    assert.equal(rank(boardView(both,'a'),han),patterns[b]);
+    assert.equal(rank(boardView(both,'watcher'),cho),patterns[a]);
+    assert.equal(both.turnId,'a');
+    assert.equal(both.phase,'playing');
+    assert.ok(both.endsAt > Date.now());
+  }
 });

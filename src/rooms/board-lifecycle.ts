@@ -2,7 +2,21 @@ import { randomUUID } from 'node:crypto';
 import type { GameRoom } from './room.types.js';
 import type { BoardState } from '../games/board/board.types.js';
 import type { GameRequest } from '../messaging/game-transport.js';
-import { janggiCheck, janggiMoves } from '../games/board/janggi.js';
+import { initialJanggi, janggiCheck, janggiMoves } from '../games/board/janggi.js';
+
+// During setup only the owner sees their submitted formation. Reveal both at kickoff.
+export function boardView(game: BoardState, viewerId?: string) {
+    const { positions: _positions, fen: _fen, undoState, boardUndoState, ...view } = game;
+    if (game.type === 'janggi' && game.phase === 'setup') {
+        view.board = initialJanggi();
+        const side = viewerId ? game.players.indexOf(viewerId) : -1;
+        if (side >= 0) {
+            const row = side === 0 ? 81 : 0;
+            for (const col of [1, 2, 6, 7]) view.board[row + col] = game.board[row + col];
+        }
+    }
+    return { ...view, serverNow: Date.now(), canUndo: !!(undoState || boardUndoState) };
+}
 
 export const managedBoard = (room: GameRoom) => ['chess', 'janggi', 'othello'].includes(room.gameType);
 const resetClock = (g: BoardState, now = Date.now()) => {
@@ -113,5 +127,3 @@ export async function boardLifecycle(request: GameRequest, dispatch: (request: G
     resetClock(next);
     return updated;
 }
-
-

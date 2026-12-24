@@ -42,6 +42,9 @@ test('worker configuration fails closed and socket authentication accepts Snowfl
 function roomsService() {
   const emptyEngine = class { leave() {} view() { return {}; } };
   const { RoomsService } = load('../src/rooms/rooms.service.ts', {
+    './board-lifecycle.js': load('../src/rooms/board-lifecycle.ts', {
+      '../games/board/janggi.js': load('../src/games/board/janggi.ts'),
+    }),
     './room-settings.js': load('../src/rooms/room-settings.ts'),
     './room-recovery.js': load('../src/rooms/room-recovery.ts'),
     './room-members.js': load('../src/rooms/room-members.ts', {
@@ -52,9 +55,9 @@ function roomsService() {
     '../ids/snowflake.js': ids,
     '../games/gomoku/gomoku-seats.js': load('../src/games/gomoku/gomoku-seats.ts'),
     '../games/gomoku/gomoku.engine.js': load('../src/games/gomoku/gomoku.engine.ts', {
+      './gomoku-draw.js': load('../src/games/gomoku/gomoku-draw.ts'),
       './gomoku-forbidden.js': load('../src/games/gomoku/gomoku-forbidden.ts'),
     }),
-    '../games/poker/poker.engine.js': { PokerEngine: emptyEngine },
     '../games/board/board.engine.js': { BoardEngine: emptyEngine },
     '../games/catalog.js': { isGameType: value => value === 'gomoku' },
   });

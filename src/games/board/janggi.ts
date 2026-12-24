@@ -1,5 +1,5 @@
 import type { BoardMove } from './board.types.js';
-// Uppercase: Cho (bottom), lowercase: Han (top). Fixed ma-sang / sang-ma setup.
+// Uppercase: Cho (bottom), lowercase: Han (top). Default before each player confirms their own formation.
 export function initialJanggi() {
     const b = Array<string>(90).fill('');
     for (const side of [0, 1]) {

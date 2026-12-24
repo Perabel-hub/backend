@@ -1,4 +1,4 @@
-import { boardLifecycle, advanceBoard, managedBoard } from './board-lifecycle.js';
+import { boardView, boardLifecycle, advanceBoard, managedBoard } from './board-lifecycle.js';
 import { RoomSettings, type InitialSettings } from './room-settings.js';
 import { RoomRecovery } from './room-recovery.js';
 import * as roster from './room-members.js';
@@ -302,7 +302,7 @@ export class RoomsService {
             ...base,
             ...(summary ? {} : { chat, memberProfiles }),
             gomoku: !summary && gomoku ? { ...gomoku, serverNow: Date.now() } : null,
-            boardGame: !summary && boardGame ? (({ positions: _positions, fen: _fen, undoState: _undoState, boardUndoState: _boardUndoState, ...view }) => ({ ...view, serverNow: Date.now(), canUndo: !!(_undoState || _boardUndoState) }))(boardGame) : null,
+            boardGame: !summary && boardGame ? boardView(boardGame, viewerId) : null,
         };
     }
 
