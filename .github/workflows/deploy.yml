@@ -67,7 +67,15 @@ jobs:
             git fetch origin master
             git reset --hard origin/master
 
-            bash scripts/compose-build.sh up -d --build --remove-orphans
+            bash scripts/compose-build.sh up -d --build --remove-orphans --wait --wait-timeout 120
 
             docker compose ps
+
+            # Only clean up after a successful deployment. Never prune volumes or containers.
+            echo 'Docker disk usage before cleanup:'
+            docker system df
+            docker image prune --force
+            docker builder prune --all --force --filter 'until=168h'
+            echo 'Docker disk usage after cleanup:'
+            docker system df
           EOF
