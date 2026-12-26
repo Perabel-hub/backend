@@ -12,7 +12,11 @@ test('settings and credentials belong to one room and survive invalid updates', 
   assert.throws(() => service.configureRoom(room.roomCode, 'host', { ...settings, boardSize: 12 }));
   assert.throws(() => service.join(room.roomCode, 'guest', 'second'));
   service.join(room.roomCode, 'guest', 'first');
+  assert.equal(service.revealRoomPassword(room.roomCode, 'host'), 'first');
+  assert.throws(() => service.revealRoomPassword(room.roomCode, 'guest'));
+  assert.equal('password' in service.view(room, 'host'), false);
   service.configureRoom(room.roomCode, 'host', settings);
+  assert.equal(service.revealRoomPassword(room.roomCode, 'host'), 'second');
   assert.throws(() => service.join(room.roomCode, 'next', 'first'));
   service.join(room.roomCode, 'next', 'second');
   service.join(second.roomCode, 'next');
@@ -44,7 +48,7 @@ test('only the last returning player restarts the clock and restores seats and c
 
 test('an old worker failure cannot replace the next turn timer', async t => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
-  const room = { roomCode: 'one', gameType: 'gomoku', gomoku: { endsAt: 1010 } };
+  const room = { roomCode: 'one', gameType: 'gomoku', status: 'playing', gomoku: { phase: 'playing', endsAt: 1010 } };
   const calls = [];
   let fail;
   const service = {
@@ -98,4 +102,46 @@ test('go settings are host-only, validated atomically and affect the actual game
   assert.equal(room.boardGame.komi,0);
   assert.equal(room.boardGame.turnSeconds,30);
   assert.throws(()=>service.configureRoom(room.roomCode,'a',settings));
+});
+
+test('draw requests freeze the active turn, resume on rejection or expiry and work in all five games', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const localWorker = new RoomsService();
+  const service = new RoomsService({ request: async request => localWorker.executeSnapshot(request) });
+  for (const type of ['gomoku', 'go', 'chess', 'janggi', 'othello']) {
+    const room = service.create(type, 'a', 4, type, { goTurnSeconds: 60 });
+    service.join(room.roomCode, 'b');
+    await service.gameCommand(room.roomCode, 'a', 'start');
+    const game = () => room.gomoku ?? room.boardGame;
+    const board = (actor, payload) => service.gameCommand(room.roomCode, actor, 'boardMove',
+      { id: game().id, moveNumber: game().moves.length, ...payload });
+    if (type === 'janggi') {
+      await board('a', { action: 'setup', formation: 0 });
+      await board('b', { action: 'setup', formation: 3 });
+    }
+    const draw = (actor, action, requestId) => type === 'gomoku'
+      ? service.gameCommand(room.roomCode, actor, 'gomokuDraw', { id: game().id, moveNumber: game().moves.length, action, requestId })
+      : board(actor, { action: 'draw' + action[0].toUpperCase() + action.slice(1), requestId });
+    const token = () => game().drawRequest.id ?? game().drawRequest.requestId;
+    game().endsAt = Date.now() + 1_500;
+    await draw('a', 'request');
+    assert.equal(game().drawClock.remainingMs, 1_500, type);
+    assert.equal(game().endsAt, undefined, type);
+    t.mock.timers.tick(3_000);
+    await service.gameCommand(room.roomCode, '', 'advance');
+    assert.equal(game().phase, 'playing', type);
+    assert.ok(game().drawRequest, type);
+    await draw('b', 'reject', token());
+    assert.equal(game().endsAt, Date.now() + 1_500, type);
+    await draw('a', 'request');
+    t.mock.timers.tick(15_000);
+    await service.gameCommand(room.roomCode, '', 'advance');
+    assert.equal(game().drawRequest, null, type);
+    assert.equal(game().endsAt, Date.now() + 1_500, type);
+    await draw('a', 'request');
+    await draw('b', 'accept', token());
+    assert.equal(game().phase, 'finished', type);
+    assert.equal(game().winnerId, null, type);
+    assert.equal(game().drawClock, undefined, type);
+  }
 });

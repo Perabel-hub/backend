@@ -361,6 +361,16 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
         }
     }
 
+    @SubscribeMessage('room:password')
+    revealPassword(@ConnectedSocket() client: Socket) {
+        try {
+            if (client.data.roomOperation) throw new Error('방 이동이 처리 중이에요.');
+            return { success: true, password: this.roomsService.revealRoomPassword(client.data.roomCode as string, client.id) };
+        } catch (error) {
+            return { success: false, message: error instanceof Error ? error.message : '요청에 실패했어요.' };
+        }
+    }
+
     @SubscribeMessage('room:settings')
     settings(@ConnectedSocket() client: Socket, @MessageBody() data: {
         settings?: unknown;

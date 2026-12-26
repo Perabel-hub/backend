@@ -45,6 +45,7 @@ function roomsService() {
     './board-lifecycle.js': load('../src/rooms/board-lifecycle.ts', {
       '../games/board/janggi.js': load('../src/games/board/janggi.ts'),
     }),
+    './draw-clock.js': load('../src/rooms/draw-clock.ts', { './game-snapshot.js': load('../src/rooms/game-snapshot.ts') }),
     './room-settings.js': load('../src/rooms/room-settings.ts'),
     './room-recovery.js': load('../src/rooms/room-recovery.ts'),
     './room-members.js': load('../src/rooms/room-members.ts', {
@@ -89,7 +90,7 @@ test('kicked accounts cannot rejoin by room link or a new socket, even with the 
     './socket-sessions.js': load('../src/rooms/socket-sessions.ts', {
       './guest-access.js': load('../src/rooms/guest-access.ts', {}),
     }),
-    './room-deadlines.js': load('../src/rooms/room-deadlines.ts', {}),
+    './room-deadlines.js': load('../src/rooms/room-deadlines.ts', { './game-snapshot.js': load('../src/rooms/game-snapshot.ts') }),
     '@nestjs/websockets': ws,
     '../auth/backend-token-verifier.js': { BackendTokenVerifier: class {} },
     '../logging/communication-logger.service.js': { CommunicationLogger: class {} },

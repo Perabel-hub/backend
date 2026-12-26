@@ -8,6 +8,7 @@ export interface GomokuState {
     startedAt?: number;
     finishedAt?: number | null;
     pausedDurationMs?: number;
+    drawClock?: { remainingMs: number; expiresAt: number };
     pausedAt?: number | null;
     allowUndo?: boolean;
     drawRequest?: { id: string; playerId: string; moveNumber: number } | null;

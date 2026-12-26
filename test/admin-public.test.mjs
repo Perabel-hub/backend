@@ -46,7 +46,7 @@ test('guest connections have no auth timers, account replacement or recoveries a
     './socket-sessions.js': load('../src/rooms/socket-sessions.ts', {
       './guest-access.js': load('../src/rooms/guest-access.ts', {}),
     }),
-    './room-deadlines.js': load('../src/rooms/room-deadlines.ts', {}),
+    './room-deadlines.js': load('../src/rooms/room-deadlines.ts', { './game-snapshot.js': load('../src/rooms/game-snapshot.ts') }),
     '@nestjs/websockets': ws,
     '../auth/backend-token-verifier.js': { BackendTokenVerifier: class {} },
     '../logging/communication-logger.service.js': { CommunicationLogger: class {} },

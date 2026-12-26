@@ -36,7 +36,12 @@ export function advanceBoard(room: GameRoom) {
 // remain responsible for validating and executing ordinary board moves.
 export async function boardLifecycle(request: GameRequest, dispatch: (request: GameRequest) => Promise<GameRoom>) {
     const room = request.room;
-    if (!managedBoard(room)) return dispatch(request);
+    const go = room.gameType === 'go';
+    if (!go && !managedBoard(room)) return dispatch(request);
+    const action = (request.data as { action?: unknown } | undefined)?.action;
+    if (go && (request.operation !== 'boardMove' ||
+        (!room.boardGame?.drawRequest && action !== 'drawRequest' && action !== 'drawAccept' && action !== 'drawReject')))
+        return dispatch(request);
     if (request.operation === 'start') {
         const updated = await dispatch(request);
         const g = updated.boardGame;
@@ -92,9 +97,9 @@ export async function boardLifecycle(request: GameRequest, dispatch: (request: G
     }
     if (g.phase !== 'playing') throw new Error('진행 중인 대국을 확인해 주세요.');
     const pending = g.undoRequest ?? g.drawRequest;
-    const action = data.action;
-    if (action === 'undoRequest' || action === 'drawRequest') {
+    if (action === 'drawRequest' || (!go && action === 'undoRequest')) {
         if (pending || (action === 'undoRequest' && !g.boardUndoState)) throw new Error('요청할 수 없어요.');
+        if (go && g.endsAt && g.endsAt <= Date.now()) return dispatch({ ...request, operation: 'advance' });
         const agreement = { playerId: actor, moveNumber: g.moves.length, requestId: randomUUID() };
         if (action === 'undoRequest') g.undoRequest = agreement;
         else g.drawRequest = agreement;

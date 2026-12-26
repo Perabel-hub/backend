@@ -58,6 +58,8 @@ export class RoomRecovery {
         if (Object.keys(room.disconnected ?? {}).length)
             return;
         const since = this.pausedAt.get(room);
+        const drawClock = (room.gomoku ?? room.boardGame)?.drawClock;
+        if (since !== undefined && drawClock) drawClock.expiresAt += Date.now() - since;
         if (since !== undefined && room.gomoku?.endsAt)
             room.gomoku.endsAt += Date.now() - since;
         if (room.gomoku) {

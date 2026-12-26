@@ -38,6 +38,7 @@ export interface BoardState {
     endsAt?: number;
     pausedAt?: number | null;
     pausedDurationMs?: number;
+    drawClock?: { remainingMs: number; expiresAt: number };
     undoRequest?: { playerId: string; moveNumber: number; requestId?: string } | null;
     drawRequest?: { playerId: string; moveNumber: number; requestId: string } | null;
     setupReady?: string[];

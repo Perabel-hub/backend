@@ -1,5 +1,6 @@
 import { boardView, boardLifecycle, advanceBoard, managedBoard } from './board-lifecycle.js';
 import { RoomSettings, type InitialSettings } from './room-settings.js';
+import { withDrawClock } from './draw-clock.js';
 import { RoomRecovery } from './room-recovery.js';
 import * as roster from './room-members.js';
 import { activeGame, commitGame, gameState } from './game-snapshot.js';
@@ -38,11 +39,11 @@ export class RoomsService {
         const before = JSON.stringify(state);
         this.inFlight.add(code);
         try {
-            const updated = await boardLifecycle(request, async req => {
+            const updated = await withDrawClock(request, cmd => boardLifecycle(cmd, async req => {
                 if (this.transport) return this.transport.request(req);
                 if (process.env.NODE_ENV === 'test') return this.executeSnapshot(req);
                 throw new Error('NATS game transport is required.');
-            });
+            }));
 
             if (this.findOne(code) !== room || before !== JSON.stringify(gameState(room)))
                 throw new Error('방 상태가 변경되었습니다. 다시 시도해 주세요.');
@@ -304,6 +305,12 @@ export class RoomsService {
             gomoku: !summary && gomoku ? { ...gomoku, serverNow: Date.now() } : null,
             boardGame: !summary && boardGame ? boardView(boardGame, viewerId) : null,
         };
+    }
+
+    revealRoomPassword(roomCode: string, actor: string) {
+        const room = this.member(roomCode, actor);
+        if (room.hostId !== actor) throw new Error('방장만 비밀번호를 확인할 수 있어요.');
+        return this.settings.reveal(roomCode);
     }
 
     member(roomCode: string, playerId: string): GameRoom {

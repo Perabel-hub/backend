@@ -17,6 +17,7 @@ export class RoomSettings {
     private readonly passwords = new Map<string, {
         salt: string;
         hash: Buffer;
+        value: string;
     }>();
 
     private password(value: unknown) {
@@ -25,7 +26,7 @@ export class RoomSettings {
         if (!value)
             return null;
         const salt = randomBytes(16).toString('hex');
-        return { salt, hash: scryptSync(value, salt, 32) };
+        return { salt, hash: scryptSync(value, salt, 32), value };
     }
     private checkSize(value: unknown) {
         if (![9, 13, 15, 19].includes(Number(value)) || typeof value !== 'number')
@@ -134,6 +135,10 @@ export class RoomSettings {
         room.name = settings.name.trim();
         room.maxPlayer = Number(settings.maxPlayers);
         return room;
+    }
+
+    reveal(roomCode: string) {
+        return this.passwords.get(roomCode)?.value ?? '';
     }
 
     verify(roomCode: string, password: unknown) {
