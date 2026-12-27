@@ -1,4 +1,4 @@
-import { RoomsService } from '../../rooms/rooms.service.js';
+import { LocalRoomsService as RoomsService } from '../../testing/local-rooms.service.js';
 describe('gomoku waiting-room seats', () => {
     function setup() {
         const service = new RoomsService(), room = service.create('seats', 'a', 4, 'gomoku');

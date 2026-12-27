@@ -1,6 +1,8 @@
+import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { RoomsService } from '../dist/rooms/rooms.service.js';
+import { UnauthorizedException } from '@nestjs/common';
+import { LocalRoomsService as RoomsService } from '../dist/testing/local-rooms.service.js';
 import { RoomDeadlines } from '../dist/rooms/room-deadlines.js';
 import { SocketSessions } from '../dist/rooms/socket-sessions.js';
 
@@ -133,15 +135,69 @@ test('draw requests freeze the active turn, resume on rejection or expiry and wo
     assert.ok(game().drawRequest, type);
     await draw('b', 'reject', token());
     assert.equal(game().endsAt, Date.now() + 1_500, type);
-    await draw('a', 'request');
+    // The same player must take another turn first; the opponent still has their own offer.
+    await assert.rejects(draw('a', 'request'), /한 수를 더 둔 뒤/, type);
+    assert.equal(game().endsAt, Date.now() + 1_500, type);
+    await draw('b', 'request');
     t.mock.timers.tick(15_000);
     await service.gameCommand(room.roomCode, '', 'advance');
     assert.equal(game().drawRequest, null, type);
     assert.equal(game().endsAt, Date.now() + 1_500, type);
+    await assert.rejects(draw('b', 'request'), /한 수를 더 둔 뒤/, type);
+    const move = actor => type === 'gomoku'
+      ? service.gameCommand(room.roomCode, actor, 'gomokuMove', { id: game().id, moveNumber: game().moves.length, x: game().moves.length, y: 0 })
+      : board(actor, game().legalMoves.find(item => !item.pass));
+    await move('a');
+    await assert.rejects(draw('b', 'request'), /한 수를 더 둔 뒤/, type);
+    // A reconnect changes the socket ID but not the restriction.
+    service.suspend(room.roomCode, 'b');
+    service.resume(room.roomCode, 'b', 'b2');
+    await assert.rejects(draw('b2', 'request'), /한 수를 더 둔 뒤/, type);
     await draw('a', 'request');
-    await draw('b', 'accept', token());
+    await draw('b2', 'accept', token());
     assert.equal(game().phase, 'finished', type);
     assert.equal(game().winnerId, null, type);
     assert.equal(game().drawClock, undefined, type);
   }
+});
+
+test('a database outage never ends a login, while a rejected token does', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
+  let failure;
+  const sessions = new SocketSessions({ verify: async () => {
+    if (failure) throw failure;
+    return { userId: 'user', sessionId: 'session', expiresAt: Date.now() + 60_000 };
+  } }, { socket() {} });
+  const events = [];
+  let middleware, handshake;
+  const client = {
+    id: 'socket', connected: true, handshake: { auth: { token: 'token' } },
+    data: { userId: 'user', sessionId: 'session', expiresAt: Date.now() + 60_000 },
+    use: fn => { middleware = fn; }, emit: event => events.push(event), disconnect() { this.connected = false; },
+  };
+  const flush = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
+  sessions.afterInit({ use: fn => { handshake = fn; } });
+  sessions.handleConnection(client);
+  failure = new Error('MongoServerSelectionError');
+  assert.equal((await new Promise(done => handshake(client, done))).message, 'AUTH_UNAVAILABLE');
+  let reply;
+  middleware(['board:move', {}, value => { reply = value; }], () => assert.fail('Unverified packet reached a handler'));
+  await flush();
+  assert.equal(reply.success, false);
+  assert.equal(reply.retryable, true);
+  t.mock.timers.tick(5_000); await flush();
+  assert.equal((await sessions.refreshAuth(client, { token: 'next' })).success, false);
+  assert.equal(client.connected, true);
+  assert.deepEqual(events, []);
+  failure = undefined;
+  let passed = false;
+  middleware(['board:move', {}], () => { passed = true; });
+  await flush();
+  assert.equal(passed, true);
+  failure = new UnauthorizedException();
+  assert.equal((await new Promise(done => handshake(client, done))).message, 'UNAUTHORIZED');
+  t.mock.timers.tick(5_000); await flush();
+  assert.equal(client.connected, false);
+  assert.deepEqual(events, ['auth:expired']);
+  sessions.destroy();
 });

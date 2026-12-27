@@ -4,6 +4,11 @@ import type { GameRoom } from './room.types.js';
 
 const drawResponseMs = 15_000;
 
+function offersDraw({ operation, data }: GameRequest) {
+    const action = (data as { action?: unknown } | undefined)?.action;
+    return operation === 'gomokuDraw' ? action === 'request' : operation === 'boardMove' && action === 'drawRequest';
+}
+
 export async function withDrawClock(request: GameRequest, dispatch: (request: GameRequest) => Promise<GameRoom>) {
     const game = activeGame(request.room);
     const clock = game?.drawClock;
@@ -16,6 +21,10 @@ export async function withDrawClock(request: GameRequest, dispatch: (request: Ga
     }
     if (clock && request.operation === 'advance') return request.room;
 
+    // Each offer stops the turn clock, so it costs a turn before the same player may offer again.
+    if (game?.phase === 'playing' && game.drawLocked?.includes(request.actor) && offersDraw(request))
+        throw new Error('한 수를 더 둔 뒤 무승부를 다시 요청할 수 있어요.');
+    const moveCount = game?.moves.length ?? 0;
     const updated = await dispatch(request);
     const next = activeGame(updated);
     if (!next) return updated;
@@ -24,6 +33,10 @@ export async function withDrawClock(request: GameRequest, dispatch: (request: Ga
         delete next.drawClock;
         return updated;
     }
+    if (next.drawRequest && !hadRequest)
+        next.drawLocked = [...(next.drawLocked ?? []), request.actor];
+    else if (next.moves.length > moveCount)
+        next.drawLocked = next.drawLocked?.filter(id => id !== request.actor);
     if (clock && !next.drawRequest) {
         next.endsAt = clock.remainingMs ? Date.now() + clock.remainingMs : undefined;
         delete next.drawClock;

@@ -1,4 +1,4 @@
-import { RoomsService } from '../rooms.service.js';
+import { LocalRoomsService as RoomsService } from '../../testing/local-rooms.service.js';
 describe('private rooms and board sizes', () => {
     it('validates passwords without exposing the credential or its hash in views', () => {
         const s = new RoomsService(), room = s.create('locked', 'host', 8, 'gomoku', {

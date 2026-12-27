@@ -23,7 +23,7 @@ export class RoomDeadlines {
         if (this.stopped || Object.keys(room.disconnected ?? {}).length) return;
         const game = activeGame(room);
         const endsAt = game?.drawClock?.expiresAt ?? game?.endsAt;
-        if (!endsAt || room.status !== 'playing' || game?.phase !== 'playing') return;
+        if (!endsAt || room.status !== 'playing' || (game?.phase !== 'playing' && game?.phase !== 'setup')) return;
         const timer = setTimeout(() => void this.advance(room), Math.max(1, endsAt - Date.now()));
         timer.unref();
         this.timers.set(code, timer);

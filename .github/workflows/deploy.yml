@@ -1,21 +1,19 @@
-name: Deploy to GCP
+name: Check and deploy
 
 on:
   push:
     branches:
       - master
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: production-deploy
-  cancel-in-progress: false
-
 jobs:
-  deploy:
+  verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     steps:
       - uses: actions/checkout@v4
@@ -24,8 +22,23 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Verify deployment secret handling
-        run: node --test test/compose-build.test.mjs
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+  deploy:
+    name: Deploy to GCP
+    # A failed or skipped check never reaches the server.
+    needs: verify
+    if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: production-deploy
+      cancel-in-progress: false
+
+    steps:
       - name: Configure SSH
         env:
           SSH_PRIVATE_KEY: ${{ secrets.GCP_SSH_KEY }}
@@ -42,13 +55,15 @@ jobs:
         env:
           GCP_HOST: ${{ secrets.GCP_HOST }}
           GCP_USER: ${{ secrets.GCP_USER }}
+          DEPLOY_SHA: ${{ github.sha }}
         run: |
           ssh -i ~/.ssh/id_ed25519 \
               -o IdentitiesOnly=yes \
               -o BatchMode=yes \
               -o StrictHostKeyChecking=accept-new \
-              "$GCP_USER@$GCP_HOST" 'bash -se' <<'EOF'
+              "$GCP_USER@$GCP_HOST" "bash -se -- $DEPLOY_SHA" <<'EOF'
             set -euo pipefail
+            commit="$1"
 
             # Share the VM deployment lock with every game repository.
             exec 9>"$HOME/.perabel-deploy.lock"
@@ -64,8 +79,13 @@ jobs:
               }
             done
 
+            # Deploy exactly the commit that passed the checks, never an untested newer one.
             git fetch origin master
-            git reset --hard origin/master
+            if [[ "$(git rev-parse FETCH_HEAD)" != "$commit" ]]; then
+              echo "Skipping an outdated deployment: master has advanced beyond $commit."
+              exit 0
+            fi
+            git reset --hard "$commit"
 
             bash scripts/compose-build.sh up -d --build --remove-orphans --wait --wait-timeout 120
 

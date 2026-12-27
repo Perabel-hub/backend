@@ -2,10 +2,11 @@ import { Module } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { JwtModule } from "@nestjs/jwt";
 import { MongooseModule } from "@nestjs/mongoose";
-import { ThrottlerGuard, ThrottlerModule } from "@nestjs/throttler";
+import { ThrottlerModule } from "@nestjs/throttler";
 import { User, UserSchema } from "#src/users/user.schema.js";
 import { AccessTokenGuard } from "./auth.guard.js";
 import { AdminGuard } from "./admin.guard.js";
+import { SessionThrottlerGuard } from "./session-throttler.guard.js";
 import { AuthController } from "./auth.controller.js";
 import { AuthService } from "./auth.service.js";
 import { AccessToken, AccessTokenSchema } from "./access-token.schema.js";
@@ -47,7 +48,7 @@ import { ProfileImageController } from "./profile-image.controller.js";
     ThrottlerModule.forRoot([{ ttl: 60000, limit: 10 }]),
   ],
   controllers: [AuthController, ProfileImageController],
-  providers: [ProfileStorage, AuthService, AccessTokenGuard, AdminGuard, ThrottlerGuard],
+  providers: [ProfileStorage, AuthService, AccessTokenGuard, AdminGuard, SessionThrottlerGuard],
   exports: [AuthService, AccessTokenGuard, AdminGuard, JwtModule],
 })
 export class AuthModule {}

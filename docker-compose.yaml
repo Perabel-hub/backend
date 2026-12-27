@@ -1,5 +1,11 @@
 name: perabel
 
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: '10m'
+    max-file: '3'
+
 x-worker: &worker
   environment:
     NODE_ENV: production
@@ -9,11 +15,7 @@ x-worker: &worker
   depends_on: [nats]
   init: true
   restart: unless-stopped
-  logging:
-    driver: json-file
-    options:
-      max-size: '10m'
-      max-file: '3'
+  logging: *logging
 
 services:
   nats:
@@ -22,6 +24,7 @@ services:
     ports:
       - '127.0.0.1:${NATS_PORT:-4222}:4222'
     restart: unless-stopped
+    logging: *logging
   backend:
     build: .
     env_file: .env
@@ -42,6 +45,7 @@ services:
     depends_on: [nats]
     init: true
     restart: unless-stopped
+    logging: *logging
   gomoku-server:
     <<: *worker
     image: perabel-gomoku:local

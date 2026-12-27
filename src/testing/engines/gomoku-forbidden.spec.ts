@@ -1,5 +1,5 @@
 import { isGomokuDoubleThree } from './gomoku-forbidden.js';
-import { RoomsService } from '../../rooms/rooms.service.js';
+import { LocalRoomsService as RoomsService } from '../local-rooms.service.js';
 function board(points: number[][], stone = 1, size = 15) {
     const cells = Array(size * size).fill(0);
     for (const [x, y] of points)

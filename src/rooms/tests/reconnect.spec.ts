@@ -1,5 +1,5 @@
 import { RoomsGateway } from '../rooms.gateway.js';
-import { RoomsService } from '../rooms.service.js';
+import { LocalRoomsService as RoomsService } from '../../testing/local-rooms.service.js';
 import type { Socket, Server } from 'socket.io';
 describe('gateway disconnect grace period', () => {
     afterEach(() => vi.useRealTimers());

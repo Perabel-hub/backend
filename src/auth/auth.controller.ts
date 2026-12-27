@@ -1,18 +1,24 @@
 import { Body, Controller, Get, Header, Headers, HttpCode, HttpStatus, Post, Req, UnauthorizedException, UseGuards } from "@nestjs/common";
 import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from "@nestjs/swagger";
-import { Throttle, ThrottlerGuard } from "@nestjs/throttler";
+import { Throttle } from "@nestjs/throttler";
 import { AccessTokenGuard, type AuthenticatedRequest } from "./auth.guard.js";
+import { SessionThrottlerGuard } from "./session-throttler.guard.js";
 import { AuthService } from "./auth.service.js";
 import { AccessTokenResponseDto, GoogleCodeDto, GoogleStartDto, RefreshTokenDto, SessionResponseDto, UserResponseDto, UpdateProfileDto } from "./dto/auth.dto.js";
 
+// Logins arrive through the frontend server, so every user shares its IP here.
+// The frontend applies the per-user login limit; this only caps the total.
+const LOGIN_THROTTLE = { limit: 300, ttl: 60000 };
+
 @ApiTags("Auth")
 @Controller("auth")
-@UseGuards(ThrottlerGuard)
+@UseGuards(SessionThrottlerGuard)
 export class AuthController {
   constructor(private readonly auth: AuthService) {}
   @Header("Cache-Control", "no-store")
   @Post("google/start")
   @HttpCode(HttpStatus.OK)
+  @Throttle({ default: LOGIN_THROTTLE })
   @ApiOperation({ summary: "Google 로그인 URL과 PKCE 흐름 생성" })
   start(@Body() dto: GoogleStartDto) {
     return this.auth.start(dto.redirectUri);
@@ -20,6 +26,7 @@ export class AuthController {
   @Header("Cache-Control", "no-store")
   @Post("google")
   @HttpCode(HttpStatus.OK)
+  @Throttle({ default: LOGIN_THROTTLE })
   @ApiOperation({ summary: "Google 코드 검증 후 MongoDB 로그인 세션 생성" })
   @ApiOkResponse({ type: SessionResponseDto })
   google(@Body() dto: GoogleCodeDto) {

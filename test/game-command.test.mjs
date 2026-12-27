@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { RoomsService } from '../dist/rooms/rooms.service.js';
+import { LocalRoomsService as RoomsService } from '../dist/testing/local-rooms.service.js';
 import { activeGame } from '../dist/rooms/game-snapshot.js';
 import { GAME_TYPES } from '../dist/games/catalog.js';
 

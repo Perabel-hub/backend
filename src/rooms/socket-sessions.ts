@@ -1,7 +1,11 @@
+import { UnauthorizedException } from '@nestjs/common';
 import type { Server, Socket } from 'socket.io';
 import type { BackendTokenVerifier } from '../auth/backend-token-verifier.js';
 import type { CommunicationLogger } from '../logging/communication-logger.service.js';
 import { allowGuestPacket } from './guest-access.js';
+
+// Only an explicit rejection ends a login. A database outage must leave the match connected.
+const isRejected = (error: unknown) => error instanceof UnauthorizedException;
 
 export class SocketSessions {
     private readonly authTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -33,14 +37,15 @@ export class SocketSessions {
                 Object.assign(client.data, identity);
                 next();
             })
-                .catch(() => next(new Error('UNAUTHORIZED')));
+                .catch(error => next(new Error(isRejected(error) ? 'UNAUTHORIZED' : 'AUTH_UNAVAILABLE')));
         });
     }
     private expireAt(client: Socket, expiresAt: number) {
         clearTimeout(this.authTimers.get(client.id));
         const timer = setTimeout(() => {
             if (expiresAt <= Date.now()) {
-                client.emit('auth:expired');
+                // The access token was not renewed in time. The client reconnects with a new one,
+                // and only a rejected session signs the user out.
                 client.disconnect(true);
                 return;
             }
@@ -51,11 +56,10 @@ export class SocketSessions {
                 if (client.connected && token === client.handshake.auth?.token)
                     this.expireAt(client, identity.expiresAt);
             })
-                .catch(() => {
-                if (client.connected && token === client.handshake.auth?.token) {
-                    client.emit('auth:expired');
-                    client.disconnect(true);
-                }
+                .catch(error => {
+                if (!client.connected || token !== client.handshake.auth?.token) return;
+                if (isRejected(error)) this.reject(client);
+                else this.expireAt(client, expiresAt);
             });
         }, Math.max(1, Math.min(5000, expiresAt - Date.now())));
         timer.unref();
@@ -67,15 +71,14 @@ export class SocketSessions {
             const identity = await this.auth.verify(data?.token);
             if (identity.sessionId !== client.data.sessionId ||
                 identity.userId !== client.data.userId)
-                throw new Error('Session changed');
+                throw new UnauthorizedException('Session changed');
             client.handshake.auth.token = data.token;
             Object.assign(client.data, identity);
             this.expireAt(client, identity.expiresAt);
             return { success: true };
         }
-        catch {
-            client.emit('auth:expired');
-            client.disconnect(true);
+        catch (error) {
+            if (isRejected(error)) this.reject(client);
             return { success: false };
         }
     }
@@ -95,35 +98,33 @@ export class SocketSessions {
             previous.disconnect(true);
         }
         this.expireAt(client, client.data.expiresAt as number);
-        client.use((_packet, next) => {
-            const token = client.handshake.auth?.token;
-            void this.auth
-                .verify(token)
-                .then(() => {
-                if (client.connected)
-                    next();
-            })
-                .catch(() => {
-                // A renewal can finish while an older validation request is in flight.
-                if (token !== client.handshake.auth?.token) {
-                    void this.auth
-                        .verify(client.handshake.auth?.token)
-                        .then(() => {
-                        if (client.connected)
-                            next();
-                    })
-                        .catch(() => {
-                        client.emit('auth:expired');
-                        client.disconnect(true);
-                    });
-                }
-                else {
-                    client.emit('auth:expired');
-                    client.disconnect(true);
-                }
-            });
-        });
+        client.use((packet, next) => { void this.authorize(client, packet, next); });
         this.communicationLogger.socket(client);
+    }
+
+    private reject(client: Socket) {
+        client.emit('auth:expired');
+        client.disconnect(true);
+    }
+
+    private async authorize(client: Socket, packet: unknown[], next: () => void) {
+        const token = client.handshake.auth?.token;
+        try {
+            try {
+                await this.auth.verify(token);
+            } catch (error) {
+                // A renewal can finish while an older validation request is in flight.
+                if (token === client.handshake.auth?.token) throw error;
+                await this.auth.verify(client.handshake.auth?.token);
+            }
+        } catch (error) {
+            if (isRejected(error)) return this.reject(client);
+            const acknowledge = packet.at(-1);
+            if (typeof acknowledge === 'function')
+                acknowledge({ success: false, retryable: true, message: '서버 응답이 늦어지고 있어요. 잠시 후 다시 시도해 주세요.' });
+            return;
+        }
+        if (client.connected) next();
     }
 
     disconnect(client: Socket) {

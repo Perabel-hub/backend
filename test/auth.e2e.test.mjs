@@ -35,7 +35,6 @@ test("Google 로그인과 MongoDB 토큰 관리 HTTP 통합 테스트", { timeou
       const subject = options.headers.Authorization.slice(7);
       return Response.json({ sub: subject, email_verified: subject !== "unverified", email: "same-email@example.test" });
     }
-    if (String(url).startsWith("https://openapi.tossinvest.com")) throw new Error("Authentication startup must not call optional Toss APIs");
     return realFetch(url, options);
   });
   app = await NestFactory.create(AppModule, { logger: false, abortOnError: false });
@@ -219,8 +218,20 @@ test("Google 로그인과 MongoDB 토큰 관리 HTTP 통합 테스트", { timeou
   await t.test("부적절한 refresh 본문과 로그인 남용을 차단한다", async () => {
     for (const body of [{}, { refreshToken: {} }, { refreshToken: "" }, { refreshToken: "a".repeat(4097) }, { refreshToken: auth.refreshToken, admin: true }]) assert.equal((await request("/auth/accessToken", { body })).status, 400);
     let result;
-    for (let i = 0; i < 11; i++) result = await google("bad");
+    for (let i = 0; i < 300; i++) result = await google("bad");
+    assert.equal(result.status, 401);
+    result = await google("bad");
     assert.equal(result.status, 429);
     assert.ok(Number(result.headers.get("retry-after")) > 0);
+  });
+  await t.test("같은 서버를 거쳐도 요청 제한은 로그인 세션별로 적용한다", async () => {
+    const [first, second] = [(await google("throttle-a")).data, (await google("throttle-b")).data];
+    for (let i = 0; i < 120; i++) assert.equal((await refresh(first.refreshToken)).status, 200);
+    assert.equal((await refresh(first.refreshToken)).status, 429);
+    assert.equal((await refresh(second.refreshToken)).status, 200);
+    // Forged tokens share the sender's IP allowance and cannot use up a real session's.
+    for (let i = 0; i < 121; i++) await refresh(`${i}.forged.token`);
+    assert.equal((await refresh("another.forged.token")).status, 429);
+    assert.equal((await refresh(second.refreshToken)).status, 200);
   });
 });

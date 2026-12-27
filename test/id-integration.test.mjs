@@ -1,8 +1,11 @@
+import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import vm from 'node:vm';
 import { test } from 'node:test';
+import { RoomsGateway } from '../dist/rooms/rooms.gateway.js';
+import { LocalRoomsService } from '../dist/testing/local-rooms.service.js';
 const require = createRequire(import.meta.url);
 const ts = require('typescript');
 const decorator = () => () => {};
@@ -39,31 +42,7 @@ test('worker configuration fails closed and socket authentication accepts Snowfl
   assert.equal((await verifier.verify('header.payload.signature')).userId, identity.userId);
 });
 
-function roomsService() {
-  const emptyEngine = class { leave() {} view() { return {}; } };
-  const { RoomsService } = load('../src/rooms/rooms.service.ts', {
-    './board-lifecycle.js': load('../src/rooms/board-lifecycle.ts', {
-      '../games/board/janggi.js': load('../src/games/board/janggi.ts'),
-    }),
-    './draw-clock.js': load('../src/rooms/draw-clock.ts', { './game-snapshot.js': load('../src/rooms/game-snapshot.ts') }),
-    './room-settings.js': load('../src/rooms/room-settings.ts'),
-    './room-recovery.js': load('../src/rooms/room-recovery.ts'),
-    './room-members.js': load('../src/rooms/room-members.ts', {
-      '../ids/snowflake.js': ids,
-      '../games/gomoku/gomoku-seats.js': load('../src/games/gomoku/gomoku-seats.ts'),
-    }),
-    './game-snapshot.js': load('../src/rooms/game-snapshot.ts'),
-    '../ids/snowflake.js': ids,
-    '../games/gomoku/gomoku-seats.js': load('../src/games/gomoku/gomoku-seats.ts'),
-    '../games/gomoku/gomoku.engine.js': load('../src/games/gomoku/gomoku.engine.ts', {
-      './gomoku-draw.js': load('../src/games/gomoku/gomoku-draw.ts'),
-      './gomoku-forbidden.js': load('../src/games/gomoku/gomoku-forbidden.ts'),
-    }),
-    '../games/board/board.engine.js': { BoardEngine: emptyEngine },
-    '../games/catalog.js': { isGameType: value => value === 'gomoku' },
-  });
-  return new RoomsService();
-}
+const roomsService = () => new LocalRoomsService();
 
 test('central snapshot routes draw offers and only the opposing player can end the game as a draw', () => {
   const service = roomsService();
@@ -85,17 +64,6 @@ test('central snapshot routes draw offers and only the opposing player can end t
 
 test('kicked accounts cannot rejoin by room link or a new socket, even with the correct password', async () => {
   const service = roomsService();
-  const ws = Object.fromEntries(['ConnectedSocket','MessageBody','SubscribeMessage','WebSocketGateway','WebSocketServer'].map(name => [name, decorator]));
-  const { RoomsGateway } = load('../src/rooms/rooms.gateway.ts', {
-    './socket-sessions.js': load('../src/rooms/socket-sessions.ts', {
-      './guest-access.js': load('../src/rooms/guest-access.ts', {}),
-    }),
-    './room-deadlines.js': load('../src/rooms/room-deadlines.ts', { './game-snapshot.js': load('../src/rooms/game-snapshot.ts') }),
-    '@nestjs/websockets': ws,
-    '../auth/backend-token-verifier.js': { BackendTokenVerifier: class {} },
-    '../logging/communication-logger.service.js': { CommunicationLogger: class {} },
-    './rooms.service.js': { RoomsService: class {} },
-  });
   const gateway = new RoomsGateway(service, {}, {});
   const events = [], sockets = new Map();
   gateway.server = { sockets: { sockets }, to: () => ({ emit() {} }) };

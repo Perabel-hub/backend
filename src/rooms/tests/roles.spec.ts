@@ -1,4 +1,4 @@
-import { RoomsService } from '../rooms.service.js';
+import { LocalRoomsService as RoomsService } from '../../testing/local-rooms.service.js';
 describe('duel room roles and host controls', () => {
     it('caps players at two and lets the host exchange players and spectators', () => {
         const s = new RoomsService(), r = s.create('room', 'a', 10), c = r.roomCode;

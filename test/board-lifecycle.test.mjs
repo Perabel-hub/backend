@@ -30,7 +30,7 @@ for (const type of ['chess','othello','janggi']) {
     let g = await h.send('start');
     if (type === 'janggi') {
       assert.equal(g.phase,'setup');
-      assert.equal(g.endsAt,undefined);
+      assert.ok(g.endsAt > Date.now() + 59000 && g.endsAt <= Date.now() + 60000);
       await assert.rejects(h.send('boardMove','a',{to:3}));
       await h.send('boardMove','a',{action:'setup',formation:3});
       await assert.rejects(h.send('boardMove','a',{action:'setup',formation:0}));
@@ -91,7 +91,6 @@ test('all 16 Janggi formation pairs use player perspective and stay private unti
     assert.equal(rank(boardView(first,'b'),han), patterns[b]);
     assert.equal(rank(boardView(first,'a'),han), patterns[3]);
     assert.equal(rank(boardView(first,'watcher'),han), patterns[3]);
-    assert.equal(first.endsAt,undefined);
     assert.deepEqual(first.legalMoves,[]);
     const both = await h.send('boardMove','a',{action:'setup',formation:a});
     assert.equal(rank(boardView(both,'a'),han),patterns[b]);
@@ -100,4 +99,22 @@ test('all 16 Janggi formation pairs use player perspective and stay private unti
     assert.equal(both.phase,'playing');
     assert.ok(both.endsAt > Date.now());
   }
+});
+
+test('an elapsed Janggi setup keeps submitted formations, fills in the default and starts the match', async () => {
+  const h = create('janggi');
+  await h.send('start');
+  await h.send('boardMove', 'a', { action: 'setup', formation: 0 });
+  assert.equal((await h.send('advance', '')).phase, 'setup');
+  h.room.disconnected = { b: Date.now() + 60000 };
+  h.room.boardGame.endsAt = Date.now() - 1;
+  assert.equal((await h.send('advance', '')).phase, 'setup');
+  h.room.disconnected = {};
+  const g = await h.send('advance', '');
+  assert.equal(g.phase, 'playing');
+  assert.equal([82, 83, 87, 88].map(i => g.board[i]).join(''), 'ENNE');
+  assert.equal([7, 6, 2, 1].map(i => g.board[i]).join(''), 'neen');
+  assert.deepEqual(g.setupReady, ['a', 'b']);
+  assert.ok(g.legalMoves.length);
+  assert.ok(g.endsAt > Date.now());
 });
