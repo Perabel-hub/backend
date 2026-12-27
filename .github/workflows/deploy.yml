@@ -26,6 +26,8 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      - name: Build the production image
+        run: docker build -t perabel-backend:test .
 
   deploy:
     name: Deploy to GCP
