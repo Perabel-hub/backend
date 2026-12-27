@@ -11,7 +11,7 @@
 | `janggi-server` | 장기 이동·장군·궁성·빅장 | `boardMove`, `boardResign` |
 | `othello-server` | 오델로 뒤집기·자동 패스·승패 | `boardMove`, `boardResign` |
 
-각 게임은 자체 `package.json`, lockfile, TypeScript 설정, `src/main.ts`, 테스트, Dockerfile, Compose, CI를 가집니다. 다른 프로젝트의 소스나 `node_modules`를 참조하지 않습니다. 체스는 킹을 실제로 포획할 때 승리합니다. 워커의 `src/chess/king-capture.ts`와 중앙 테스트용 `src/games/board/king-capture.ts`의 판정은 동일하게 유지합니다. 중앙 backend에 남아 있는 기존 엔진은 현재 방 이탈·화면 필터링·재접속 처리와 테스트에서도 사용합니다.
+각 게임은 자체 `package.json`, lockfile, TypeScript 설정, `src/main.ts`, 테스트, Dockerfile, Compose, CI를 가집니다. 다른 프로젝트의 소스나 `node_modules`를 참조하지 않습니다. 체스는 킹을 실제로 포획할 때 승리합니다. 중앙 backend의 `src/testing/engines/`에 있는 게임 엔진은 테스트에서만 사용하며 운영 빌드에 포함하지 않습니다. 게임 규칙을 바꿀 때는 워커와 함께 수정합니다.
 
 기존 단일 `game-server` 프로젝트는 실행·빌드 경로에서 제외했습니다. 이 작업 전의 커밋되지 않은 변경과 Git 이력은 작업 공간의 `_archive/game-server`에 보관합니다. 보관본은 실행하지 않으며 새 프로젝트나 배포 환경으로 복사할 필요가 없습니다. 원격 GitHub 저장소는 이 작업에서 생성·삭제·푸시하지 않습니다.
 
@@ -85,6 +85,9 @@ docker compose up -d --scale gomoku-server=3
 - 중앙 서버가 방·대국 스냅샷을 메모리에 보관하고, 게임 서버가 명령을 검증·계산해 새 스냅샷을 응답합니다.
 - 중앙 서버는 방마다 요청 하나만 처리하고, 처리 중 채팅·프로필 외 상태가 달라졌으면 응답을 폐기합니다. 타임아웃이 난 응답도 나중에 반영하지 않습니다.
 - 워커는 상태를 저장하지 않아 요청별로 같은 게임의 어떤 인스턴스가 처리해도 됩니다. 게임별 queue group이 하나의 인스턴스에 요청을 전달합니다.
+- 장기 포진은 60초 안에 확정합니다. 시간이 지나면 고르지 않은 쪽에 기본 포진(마상 · 상마)을 적용해 대국을 시작합니다. 연결이 끊긴 참가자를 기다리는 동안에는 시간이 멈춥니다.
+- 무승부를 요청한 사람은 자신이 한 수를 더 둔 뒤에 다시 요청할 수 있습니다.
+- DB 오류처럼 일시적으로 로그인을 확인할 수 없을 때는 소켓을 끊지 않고 `{ success: false, retryable: true }`로 응답합니다. 로그인이 거절된 경우에만 `auth:expired`를 보냅니다.
 - 워커 중단 시 해당 게임 요청은 실패하고 중앙 상태는 유지됩니다. 워커 복구 후 같은 대국을 계속할 수 있습니다.
 - **중앙 서버는 현재 1개만 실행합니다. 중앙 서버 재시작 시 방·대국은 사라집니다.** 인증 데이터는 MongoDB에 저장합니다.
 - 게임 서버가 대국 상태를 직접 소유하게 바꾸려면 대국별 서버 배정, 명령 순서·중복 처리, 재접속, 타이머, 상태 저장·복구를 함께 이전해야 합니다.
@@ -109,7 +112,7 @@ npm run test:nats
 
 ## 게임 서버 push 자동 배포
 
-각 게임 저장소의 `main` 브랜치에 push하면 기존 CI 성공 후 해당 게임 서비스만 자동 갱신합니다. backend와 frontend는 기존 `master` 배포를 사용합니다.
+각 게임 저장소의 `master` 브랜치에 push하면 기존 CI 성공 후 해당 게임 서비스만 자동 갱신합니다. backend와 frontend는 각 저장소의 검사가 성공한 `master` 커밋을 배포합니다.
 
 각 게임 저장소의 Actions Secrets에 `GCP_HOST`, `GCP_USER`, `GCP_SSH_KEY`를 설정합니다. 조직 Secrets를 공유한다면 여섯 저장소 모두에 접근을 허용합니다. 모든 배포는 같은 VM 로그인 계정을 사용합니다.
 
@@ -136,6 +139,6 @@ docker compose up -d nats
 
 GitHub Actions의 동시 실행 제어는 저장소별로 적용되므로, backend와 게임 배포는 VM의 `~/.perabel-deploy.lock`을 추가로 공유합니다. backend의 잠금 추가 워크플로도 함께 push해야 교차 저장소 배포가 순서대로 실행됩니다.
 
-뒤늦게 끝난 CI가 예전 커밋을 배포하지 않도록 원격 `main`의 최신 커밋과 검증한 SHA가 다르면 배포를 건너뜁니다. 수정된 원격 checkout은 덮어쓰지 않고 실패하며, 게임 컨테이너가 정상 상태가 되어야 배포가 성공합니다.
+뒤늦게 끝난 CI가 예전 커밋을 배포하지 않도록 원격 `master`의 최신 커밋과 검증한 SHA가 다르면 배포를 건너뜁니다. 수정된 원격 checkout은 덮어쓰지 않고 실패하며, 게임 컨테이너가 정상 상태가 되어야 배포가 성공합니다.
 
 자세한 프로젝트별 설정은 각 게임의 `DEPLOYMENT.md`에 있습니다.

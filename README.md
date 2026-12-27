@@ -35,12 +35,17 @@ bash scripts/compose-build.sh up -d --build
 
 Socket.IO는 같은 프로세스의 `AuthService.introspect()`를 호출합니다. 게임 워커에는 인증 비밀키나 MongoDB 주소를 전달하지 않습니다. Google callback은 프론트의 `/api/auth/callback`이며 Google Console의 승인 URI와 일치해야 합니다.
 
-`/docs`에서 API 문서, `/openapi.json`에서 OpenAPI 정의를 제공합니다. 선택 기능인 Toss API는 호출 시에만 사용합니다.
+`/docs`에서 API 문서, `/openapi.json`에서 OpenAPI 정의를 제공합니다.
 
 ## 검증
 
 ```powershell
-npm test
+npm run typecheck
+npm run test:unit         # src/**/*.spec.ts
+npm run test:integration  # 빌드 후 test/*.test.mjs
+npm test                  # 위 두 테스트를 모두 실행
 ```
+
+`master`에 push하거나 PR을 만들면 GitHub Actions가 타입 검사와 전체 테스트를 실행합니다. 모두 성공한 `master` 커밋만 배포하며 하나라도 실패하면 운영 서버는 바뀌지 않습니다.
 
 인증 통합 테스트는 테스트용 MongoDB 바이너리를 내려받을 수 있어야 합니다. 독립 게임 프로젝트의 테스트·NATS 통합 확인은 각각의 README와 중앙 구조 문서에 설명되어 있습니다.

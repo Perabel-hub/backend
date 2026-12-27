@@ -1,15 +1,15 @@
-FROM node:22-bookworm-slim AS build
+FROM node:24-bookworm-slim AS build
 
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 
-COPY tsconfig.json nest-cli.json ./
+COPY tsconfig.json tsconfig.build.json nest-cli.json ./
 COPY src ./src
 RUN npm run build && npm prune --omit=dev \
   && node --input-type=module -e "import 'reflect-metadata'; await Promise.all(['@nestjs/core', '@nestjs/platform-express', '@nestjs/platform-socket.io', '@nestjs/websockets'].map(name => import(name)))"
 
-FROM node:22-bookworm-slim AS runtime
+FROM node:24-bookworm-slim AS runtime
 
 ENV NODE_ENV=production
 ENV HOST=0.0.0.0
