@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { startChess, playChess } from './king-capture.js';
 import type { GameRoom } from '../../rooms/room.types.js';
-import { isBoardGame } from '../catalog.js';
-import type { BoardState } from './board.types.js';
-import { initialJanggi, janggiCheck, janggiMoves, facingKings } from './janggi.js';
+import { isBoardGame } from '../../games/catalog.js';
+import type { BoardState } from '../../games/board/board.types.js';
+import { initialJanggi, janggiCheck, janggiMoves, facingKings } from '../../games/board/janggi.js';
 type Command = {
     id?: unknown;
     moveNumber?: unknown;

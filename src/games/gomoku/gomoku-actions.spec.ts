@@ -1,4 +1,4 @@
-import { RoomsService } from '../../rooms/rooms.service.js';
+import { LocalRoomsService as RoomsService } from '../../testing/local-rooms.service.js';
 function setup(allowUndo = true) {
     const service = new RoomsService(), room = service.create('match', 'a', 4, 'gomoku', {
         gomokuAllowUndo: allowUndo,
@@ -91,14 +91,14 @@ describe('gomoku resignation and consensual takebacks', () => {
         service.gomokuResign(room.roomCode, 'a', { id: room.gomoku!.id });
         expect(() => undo('b2', 'request')).toThrow();
     });
-    it('does not pause a ticking clock while waiting for takeback approval', () => {
+    it('does not pause a ticking clock while waiting for takeback approval', async () => {
         vi.useFakeTimers();
         vi.setSystemTime(1000);
         const { room, move, undo, service } = setup();
         move(7, 7);
         undo('a', 'request');
         vi.setSystemTime(room.gomoku!.endsAt!);
-        service.advance(room.roomCode);
+        await service.gameCommand(room.roomCode, '', 'advance');
         expect(room.gomoku!.phase).toBe('finished');
         expect(room.gomoku!.winnerId).toBe('a');
         expect(room.gomoku!.undoRequest).toBeNull();

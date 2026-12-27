@@ -1,4 +1,4 @@
-import { boardView, boardLifecycle, advanceBoard, managedBoard } from './board-lifecycle.js';
+import { boardView, boardLifecycle } from './board-lifecycle.js';
 import { RoomSettings, type InitialSettings } from './room-settings.js';
 import { withDrawClock } from './draw-clock.js';
 import { RoomRecovery } from './room-recovery.js';
@@ -6,25 +6,22 @@ import * as roster from './room-members.js';
 import { activeGame, commitGame, gameState } from './game-snapshot.js';
 import { syncGomokuSeats } from '../games/gomoku/gomoku-seats.js';
 import type { GameRoom } from './room.types.js';
-import { GomokuEngine } from '../games/gomoku/gomoku.engine.js';
-import { Injectable, Optional } from '@nestjs/common';
-import { BoardEngine } from '../games/board/board.engine.js';
-import { isBoardGame, isGameType } from '../games/catalog.js';
+import { Injectable } from '@nestjs/common';
+import { expireTurn, forfeit } from './match-end.js';
+import { isGameType } from '../games/catalog.js';
 import { GameTransport, type GameOperation, type GameRequest } from '../messaging/game-transport.js';
 import { randomInt } from 'node:crypto';
 import { nextSnowflakeId } from '../ids/snowflake.js';
 @Injectable()
 export class RoomsService {
-    private readonly boardEngine = new BoardEngine();
     private readonly inFlight = new Set<string>();
-    private readonly gomokuEngine = new GomokuEngine();
     // Account IDs are never included in room views or worker snapshots.
     private readonly kickedAccounts = new Map<string, Set<string>>();
     private readonly settings = new RoomSettings();
     private readonly recovery = new RoomRecovery();
-    private readonly rooms = new Map<string, GameRoom>();
+    protected readonly rooms = new Map<string, GameRoom>();
 
-    constructor(@Optional() private readonly transport?: GameTransport) {}
+    constructor(private readonly transport: GameTransport) {}
 
     async gameCommand(code: string, actor: string, operation: GameOperation, data?: unknown) {
         const room = operation === 'advance' ? this.findOne(code) : this.member(code, actor);
@@ -39,11 +36,7 @@ export class RoomsService {
         const before = JSON.stringify(state);
         this.inFlight.add(code);
         try {
-            const updated = await withDrawClock(request, cmd => boardLifecycle(cmd, async req => {
-                if (this.transport) return this.transport.request(req);
-                if (process.env.NODE_ENV === 'test') return this.executeSnapshot(req);
-                throw new Error('NATS game transport is required.');
-            }));
+            const updated = await withDrawClock(request, cmd => boardLifecycle(cmd, req => this.transport.request(req)));
 
             if (this.findOne(code) !== room || before !== JSON.stringify(gameState(room)))
                 throw new Error('방 상태가 변경되었습니다. 다시 시도해 주세요.');
@@ -52,53 +45,6 @@ export class RoomsService {
         finally {
             this.inFlight.delete(code);
         }
-    }
-
-    executeSnapshot(request: GameRequest): GameRoom {
-        const room = structuredClone(request.room);
-        const service = new RoomsService();
-        service.rooms.set(room.roomCode, room);
-        const { operation, actor, data } = request;
-        switch (operation) {
-            case 'start': return service.start(room.roomCode, actor);
-            case 'gomokuMove': return service.gomokuMove(room.roomCode, actor, data as Parameters<GomokuEngine['move']>[2]);
-            case 'gomokuResign': return service.gomokuResign(room.roomCode, actor, data as {
-                id?: unknown;
-            });
-            case 'gomokuUndo': return service.gomokuUndo(room.roomCode, actor, data as Parameters<GomokuEngine['undo']>[2]);
-            case 'gomokuDraw': return service.gomokuDraw(room.roomCode, actor, data as Parameters<GomokuEngine['draw']>[2]);
-            case 'boardMove': return service.boardEngine.move(room, actor, data as Parameters<BoardEngine['move']>[2]);
-            case 'boardResign': return service.boardEngine.resign(room, actor, data as {
-                id?: unknown;
-            });
-            case 'advance': return service.advance(room.roomCode) ?? room;
-            default: throw new Error('지원하지 않는 게임 명령입니다.');
-        }
-    }
-
-    gomokuMove(code: string, actor: string, data: Parameters<GomokuEngine['move']>[2]) {
-        const room = this.member(code, actor);
-        roster.assertConnected(room);
-        return this.gomokuEngine.move(room, actor, data);
-    }
-
-    gomokuResign(code: string, actor: string, data: {
-        id?: unknown;
-    }) {
-        const room = this.member(code, actor);
-        return this.gomokuEngine.resign(room, actor, data);
-    }
-
-    gomokuUndo(code: string, actor: string, data: Parameters<GomokuEngine['undo']>[2]) {
-        const room = this.member(code, actor);
-        roster.assertConnected(room);
-        return this.gomokuEngine.undo(room, actor, data);
-    }
-
-    gomokuDraw(code: string, actor: string, data: Parameters<GomokuEngine['draw']>[2]) {
-        const room = this.member(code, actor);
-        roster.assertConnected(room);
-        return this.gomokuEngine.draw(room, actor, data);
     }
 
     assertJoinAllowed(roomCode: string, accountId: string) {
@@ -140,11 +86,7 @@ export class RoomsService {
 
     suspend(code: string, id: string, deadline = Date.now() + 60000) {
         const room = this.findOne(code);
-        if (room?.gameType === 'gomoku' &&
-            !Object.keys(room.disconnected ?? {}).length)
-            this.gomokuEngine.advance(room);
-        if (room?.gameType === 'go' && !Object.keys(room.disconnected ?? {}).length) this.boardEngine.advance(room);
-        if (room && managedBoard(room)) advanceBoard(room);
+        if (room) expireTurn(room);
         if (!room ||
             !this.members(room).includes(id) ||
             (room.status === 'playing' &&
@@ -291,10 +233,7 @@ export class RoomsService {
         if (room.hostId === playerId) {
             room.hostId = this.members(room)[0];
         }
-        if (room.gameType === 'gomoku')
-            this.gomokuEngine.leave(room, playerId);
-        else if (isBoardGame(room.gameType))
-            this.boardEngine.leave(room, playerId);
+        forfeit(room, playerId);
         return this.reconcileReturns(room);
     }
     view(room: GameRoom, viewerId?: string, summary = false) {
@@ -332,23 +271,6 @@ export class RoomsService {
         return room;
     }
 
-    start(roomCode: string, playerId: string) {
-        const room = this.member(roomCode, playerId);
-        if (room.hostId !== playerId || room.status !== 'watting')
-            throw new Error('대기방의 방장만 시작할 수 있어요.');
-        if (room.players.length < 2)
-            throw new Error('참가자 2명 이상이 필요해요.');
-        roster.assertConnected(room);
-        syncGomokuSeats(room);
-        room.returnedIds = [];
-        room.status = 'playing';
-        if (room.gameType === 'gomoku')
-            this.gomokuEngine.start(room);
-        else if (isBoardGame(room.gameType))
-            this.boardEngine.start(room);
-        return room;
-    }
-
     selectGame(roomCode: string, playerId: string, gameType: unknown) {
         const room = this.member(roomCode, playerId);
         if (room.hostId !== playerId || room.status !== 'watting')
@@ -374,15 +296,6 @@ export class RoomsService {
         room.readyPlayerIds = [];
         room.returnedIds = [];
         return room;
-    }
-
-    advance(roomCode: string) {
-        const room = this.rooms.get(roomCode);
-        return room && !Object.keys(room.disconnected ?? {}).length
-            ? room.gameType === 'gomoku'
-                ? this.gomokuEngine.advance(room)
-                : this.boardEngine.advance(room)
-            : undefined;
     }
 
     reset(roomCode: string, playerId: string, force = false) {

@@ -1,4 +1,4 @@
-import { RoomsService } from '../../rooms/rooms.service.js';
+import { LocalRoomsService as RoomsService } from '../local-rooms.service.js';
 function match() {
     const service = new RoomsService();
     const room = service.create('gomoku', 'black', 16, 'gomoku');
@@ -82,7 +82,7 @@ describe('Gomoku', () => {
         }
         expect(second.room.gomoku!.winnerId).toBe('white');
     });
-    it('finishes in a draw on a full board without five in a row', () => {
+    it('finishes in a draw as soon as neither side can complete five', () => {
         const { room, move } = match();
         const black: [
             number,
@@ -96,9 +96,9 @@ describe('Gomoku', () => {
                 ((x + 2 * y) % 4 < 2 ? black : white).push([x, y]);
         // This pattern has no five in any of the four directions.
         expect(black.length).toBe(113);
-        for (let i = 0; i < 113; i++) {
+        for (let i = 0; i < 113 && room.gomoku!.phase === 'playing'; i++) {
             move(...black[i]);
-            if (white[i])
+            if (white[i] && room.gomoku!.phase === 'playing')
                 move(...white[i]);
         }
         expect(room.gomoku!.phase).toBe('finished');

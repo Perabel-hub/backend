@@ -40,6 +40,8 @@ export interface BoardState {
     pausedDurationMs?: number;
     drawClock?: { remainingMs: number; expiresAt: number };
     undoRequest?: { playerId: string; moveNumber: number; requestId?: string } | null;
+    /** Players who must complete another turn before offering a draw again. */
+    drawLocked?: string[];
     drawRequest?: { playerId: string; moveNumber: number; requestId: string } | null;
     setupReady?: string[];
     boardUndoState?: Pick<BoardState, 'board' | 'moves' | 'legalMoves' | 'turnId' | 'passes' | 'captures' | 'check' | 'fen' | 'positions' | 'score'>;

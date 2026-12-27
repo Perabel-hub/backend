@@ -1,5 +1,5 @@
 import { RoomsGateway } from '../../rooms/rooms.gateway.js';
-import { RoomsService } from '../../rooms/rooms.service.js';
+import { LocalRoomsService as RoomsService } from '../../testing/local-rooms.service.js';
 import type { Server, Socket } from 'socket.io';
 function setup(seconds = 60) {
     const service = new RoomsService(), room = service.create('match', 'a', 4, 'gomoku');
@@ -33,27 +33,27 @@ function setup(seconds = 60) {
 }
 describe('personal return after a match', () => {
     afterEach(() => vi.useRealTimers());
-    it('keeps the result until each member chooses to return, with no automatic reset', () => {
+    it('keeps the result until each member chooses to return, with no automatic reset', async () => {
         vi.useFakeTimers();
         vi.setSystemTime(1000);
         const { room, gateway, actor, move } = setup();
         for (let i = 0; i < 5; i++) {
-            move(i, 7);
+            await move(i, 7);
             if (i < 4)
-                move(i * 2, 14);
+                await move(i * 2, 14);
         }
-        vi.advanceTimersByTime(120000);
+        await vi.advanceTimersByTimeAsync(120000);
         expect(room.status).toBe('playing');
         expect(room.gomoku!.phase).toBe('finished');
-        expect(gateway.returnToRoom(actor('b')).success).toBe(true);
+        expect((await gateway.returnToRoom(actor('b'))).success).toBe(true);
         expect(room.returnedIds).toEqual(['b']);
         expect(room.gomoku).not.toBeNull();
-        expect(gateway.start(actor('a')).success).toBe(false);
-        gateway.returnToRoom(actor('b'));
+        expect((await gateway.start(actor('a'))).success).toBe(false);
+        await gateway.returnToRoom(actor('b'));
         expect(room.returnedIds).toEqual(['b']);
-        gateway.returnToRoom(actor('a'));
+        await gateway.returnToRoom(actor('a'));
         expect(room.status).toBe('playing');
-        gateway.returnToRoom(actor('watcher'));
+        await gateway.returnToRoom(actor('watcher'));
         expect(room.status).toBe('watting');
         expect(room.gomoku).toBeNull();
         expect(room.returnedIds).toEqual([]);
@@ -61,41 +61,41 @@ describe('personal return after a match', () => {
         expect(room.spectatorIds).toEqual(['watcher']);
         gateway.onModuleDestroy();
     });
-    it('preserves a personal return through reconnect while other members still inspect the result', () => {
+    it('preserves a personal return through reconnect while other members still inspect the result', async () => {
         vi.useFakeTimers();
         vi.setSystemTime(1000);
         const { service, room, gateway, move } = setup();
         for (let i = 0; i < 5; i++) {
-            move(i, 7);
+            await move(i, 7);
             if (i < 4)
-                move(i * 2, 14);
+                await move(i * 2, 14);
         }
         service.returnToRoom(room.roomCode, 'a');
         service.suspend(room.roomCode, 'a');
-        vi.advanceTimersByTime(10000);
+        await vi.advanceTimersByTimeAsync(10000);
         service.resume(room.roomCode, 'a', 'new');
         expect(room.returnedIds).toEqual(['new']);
         expect(room.hostId).toBe('new');
         expect(room.gomoku!.phase).toBe('finished');
         gateway.onModuleDestroy();
     });
-    it('rejects early return and releases the next match when an unreturned member leaves', () => {
+    it('rejects early return and releases the next match when an unreturned member leaves', async () => {
         vi.useFakeTimers();
         vi.setSystemTime(1000);
         const { service, room, gateway, actor, move } = setup();
-        expect(gateway.returnToRoom(actor('b')).success).toBe(false);
+        expect((await gateway.returnToRoom(actor('b'))).success).toBe(false);
         for (let i = 0; i < 5; i++) {
-            move(i, 7);
+            await move(i, 7);
             if (i < 4)
-                move(i * 2, 14);
+                await move(i * 2, 14);
         }
         service.returnToRoom(room.roomCode, 'a');
         service.returnToRoom(room.roomCode, 'b');
         service.leave(room.roomCode, 'watcher');
         expect(room.status).toBe('watting');
-        gateway.start(actor('a'));
+        await gateway.start(actor('a'));
         const id = room.gomoku!.id;
-        vi.advanceTimersByTime(5000);
+        await vi.advanceTimersByTimeAsync(5000);
         expect(room.gomoku!.id).toBe(id);
         expect(room.gomoku!.phase).toBe('playing');
         gateway.onModuleDestroy();
@@ -103,19 +103,19 @@ describe('personal return after a match', () => {
 });
 describe('server-authoritative gomoku clock', () => {
     afterEach(() => vi.useRealTimers());
-    it('starts at one minute, resets the full limit after each valid move and expires exactly on the deadline', () => {
+    it('starts at one minute, resets the full limit after each valid move and expires exactly on the deadline', async () => {
         vi.useFakeTimers();
         vi.setSystemTime(1000);
         const { room, gateway, move, emissions } = setup();
         expect(room.gomoku!.turnSeconds).toBe(60);
         expect(room.gomoku!.endsAt).toBe(61000);
-        vi.advanceTimersByTime(20000);
-        expect(move(7, 7).success).toBe(true);
+        await vi.advanceTimersByTimeAsync(20000);
+        expect((await move(7, 7)).success).toBe(true);
         expect(room.gomoku!.turnId).toBe('b');
         expect(room.gomoku!.endsAt).toBe(81000);
-        vi.advanceTimersByTime(59999);
+        await vi.advanceTimersByTimeAsync(59999);
         expect(room.gomoku!.phase).toBe('playing');
-        vi.advanceTimersByTime(1);
+        await vi.advanceTimersByTimeAsync(1);
         expect(room.gomoku!.phase).toBe('finished');
         expect(room.gomoku!.winnerId).toBe('a');
         expect(room.gomoku!.result).toContain('시간 초과');
@@ -125,31 +125,31 @@ describe('server-authoritative gomoku clock', () => {
             e.value.gomoku?.phase === 'finished')).toBe(true);
         gateway.onModuleDestroy();
     });
-    it('expires the first turn without requiring any move', () => {
+    it('expires the first turn without requiring any move', async () => {
         vi.useFakeTimers();
         vi.setSystemTime(1000);
         const { service, room, gateway, actor } = setup();
         service.reset(room.roomCode, 'a', true);
-        gateway.start(actor('a'));
-        vi.advanceTimersByTime(60000);
+        await gateway.start(actor('a'));
+        await vi.advanceTimersByTimeAsync(60000);
         expect(room.gomoku!.phase).toBe('finished');
         expect(room.gomoku!.winnerId).toBe('b');
         gateway.onModuleDestroy();
     });
-    it('uses the configured limit and never extends the deadline for invalid moves or room broadcasts', () => {
+    it('uses the configured limit and never extends the deadline for invalid moves or room broadcasts', async () => {
         vi.useFakeTimers();
         vi.setSystemTime(1000);
         const { room, gateway, actor, move } = setup(30);
         expect(room.gomoku!.endsAt).toBe(31000);
-        vi.advanceTimersByTime(5000);
-        expect(move(99, 99).success).toBe(false);
-        gateway.transferHost(actor('a'), { playerId: 'b' });
+        await vi.advanceTimersByTimeAsync(5000);
+        expect((await move(99, 99)).success).toBe(false);
+        await gateway.transferHost(actor('a'), { playerId: 'b' });
         expect(room.gomoku!.endsAt).toBe(31000);
-        vi.advanceTimersByTime(25000);
+        await vi.advanceTimersByTimeAsync(25000);
         expect(room.gomoku!.winnerId).toBe('b');
         gateway.onModuleDestroy();
     });
-    it('rejects expired moves before they can alter the board even if the scheduled callback is delayed', () => {
+    it('rejects expired moves before they can alter the board even if the scheduled callback is delayed', async () => {
         vi.useFakeTimers();
         vi.setSystemTime(1000);
         const service = new RoomsService(), room = service.create('clock', 'a', 2, 'gomoku');
@@ -165,12 +165,12 @@ describe('server-authoritative gomoku clock', () => {
         expect(room.gomoku!.moves).toEqual([]);
         expect(room.gomoku!.winnerId).toBe('b');
     });
-    it('freezes time through reconnect and preserves the remaining seconds', () => {
+    it('freezes time through reconnect and preserves the remaining seconds', async () => {
         vi.useFakeTimers();
         vi.setSystemTime(1000);
         const { service, room, gateway, actor, move } = setup();
-        move(7, 7);
-        vi.advanceTimersByTime(20000);
+        await move(7, 7);
+        await vi.advanceTimersByTimeAsync(20000);
         const socket = {
             ...actor('b'),
             data: { userId: 'account-b', roomCode: room.roomCode },
@@ -178,8 +178,8 @@ describe('server-authoritative gomoku clock', () => {
             leave: async () => { },
             join: async () => { },
         } as unknown as Socket;
-        void gateway.handleDisconnect(socket);
-        vi.advanceTimersByTime(45000);
+        await gateway.handleDisconnect(socket);
+        await vi.advanceTimersByTimeAsync(45000);
         expect(room.gomoku!.phase).toBe('playing');
         service.resume(room.roomCode, 'b', 'new');
         expect(room.gomoku!.endsAt).toBe(106000);
@@ -193,7 +193,7 @@ describe('server-authoritative gomoku clock', () => {
         expect(room.gomoku!.endsAt).toBe(126000);
         gateway.onModuleDestroy();
     });
-    it('keeps unlimited games playable after time passes, moves, and takebacks', () => {
+    it('keeps unlimited games playable after time passes, moves, and takebacks', async () => {
         vi.useFakeTimers();
         vi.setSystemTime(1000);
         const { service, room, gateway, actor, move } = setup(0);
@@ -201,11 +201,11 @@ describe('server-authoritative gomoku clock', () => {
             expect(room.gomoku!.turnSeconds).toBe(0);
             expect(room.gomoku!.endsAt).toBe(0);
             room.gomoku!.allowUndo = true;
-            vi.advanceTimersByTime(600000);
-            expect(move(7, 7).success).toBe(true);
+            await vi.advanceTimersByTimeAsync(600000);
+            expect((await move(7, 7)).success).toBe(true);
             expect(room.gomoku!.endsAt).toBe(0);
-            vi.advanceTimersByTime(600000);
-            expect(move(8, 7).success).toBe(true);
+            await vi.advanceTimersByTimeAsync(600000);
+            expect((await move(8, 7)).success).toBe(true);
             const undo = (player: string, action: string) => service.gomokuUndo(room.roomCode, player, {
                 id: room.gomoku!.id,
                 moveNumber: room.gomoku!.moves.length,
@@ -215,16 +215,16 @@ describe('server-authoritative gomoku clock', () => {
             undo('b', 'accept');
             expect(room.gomoku!.moves).toHaveLength(0);
             expect(room.gomoku!.endsAt).toBe(0);
-            vi.advanceTimersByTime(600000);
+            await vi.advanceTimersByTimeAsync(600000);
             expect(room.gomoku!.phase).toBe('playing');
-            expect(move(0, 0).success).toBe(true);
-            expect(gateway.returnToRoom(actor('a')).success).toBe(false);
+            expect((await move(0, 0)).success).toBe(true);
+            expect((await gateway.returnToRoom(actor('a'))).success).toBe(false);
         }
         finally {
             gateway.onModuleDestroy();
         }
     });
-    it('only accepts valid waiting-room time settings from the host', () => {
+    it('only accepts valid waiting-room time settings from the host', async () => {
         const service = new RoomsService(), room = service.create('clock', 'a', 2, 'gomoku');
         service.join(room.roomCode, 'b');
         expect(() => service.configureRoom(room.roomCode, 'b', {

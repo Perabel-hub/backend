@@ -25,7 +25,7 @@ export class CommunicationLogger {
                 .slice(0, 100)
                 .map(([key, item]) => [
                 key,
-                /photo|avatar|password|passwd|secret|token|authorization|cookie|code|verifier|state|url|api[-_]?key/i.test(key)
+                /^text$|photo|avatar|password|passwd|secret|token|authorization|cookie|code|verifier|state|url|api[-_]?key/i.test(key)
                     ? '[REDACTED]'
                     : this.sanitize(item, seen, depth + 1),
             ]));

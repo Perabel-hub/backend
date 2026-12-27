@@ -1,4 +1,4 @@
-import type { BoardMove, BoardState } from './board.types.js';
+import type { BoardMove, BoardState } from '../../games/board/board.types.js';
 
 // King capture variant. Attacked squares do not restrict movement, even for kings.
 const straight = [[1, 0], [-1, 0], [0, 1], [0, -1]];

@@ -127,7 +127,7 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
         const name = typeof data?.name === 'string' ? data.name.trim() : '';
         const maxPlayers = data?.maxPlayers;
         if (!name ||
-            name.length > 50 ||
+            name.length > 20 ||
             !Number.isInteger(maxPlayers) ||
             maxPlayers < 2 ||
             maxPlayers > 16) {

@@ -24,6 +24,7 @@ export function natsOptions(name: string) {
         servers: (process.env.NATS_SERVERS || 'nats://127.0.0.1:4222').split(','),
         name,
         token: process.env.NATS_TOKEN || undefined,
+        waitOnFirstConnect: true,
         maxReconnectAttempts: -1,
         reconnectTimeWait: 1000,
         timeout: 3000,
@@ -33,12 +34,21 @@ export function natsOptions(name: string) {
 export class GameTransport implements OnModuleInit, OnModuleDestroy {
     private connection?: NatsConnection;
     private readonly codec = JSONCodec<GameRequest | GameReply>();
-    isConnected() { return !!this.connection && !this.connection.isClosed(); }
+    private connected = false;
+    isConnected() { return this.connected && !!this.connection && !this.connection.isClosed(); }
     async onModuleInit() {
         // Authentication tests can boot without NATS; production never bypasses it.
         if (process.env.NODE_ENV === 'test')
             return;
         this.connection = await connect(natsOptions('perabel-central'));
+        this.connected = true;
+        void this.trackStatus(this.connection);
+    }
+    private async trackStatus(connection: NatsConnection) {
+        for await (const { type } of connection.status()) {
+            if (type === 'disconnect') this.connected = false;
+            if (type === 'reconnect') this.connected = true;
+        }
     }
     async request(request: GameRequest): Promise<GameRoom> {
         if (!this.connection || this.connection.isClosed())

@@ -1,7 +1,7 @@
 import { BoardEngine, goPlacement, goScore, othelloFlips } from './board.engine.js';
-import { janggiMoves, janggiCheck, initialJanggi } from './janggi.js';
-import { RoomsService } from '../../rooms/rooms.service.js';
-import type { BoardGameType } from '../catalog.js';
+import { janggiMoves, janggiCheck, initialJanggi } from '../../games/board/janggi.js';
+import { LocalRoomsService as RoomsService } from '../local-rooms.service.js';
+import type { BoardGameType } from '../../games/catalog.js';
 function match(type: BoardGameType) {
     const service = new RoomsService(), room = service.create('test', 'a', 8, type, { boardSize: type === 'go' ? 9 : 15 });
     service.join(room.roomCode, 'b');

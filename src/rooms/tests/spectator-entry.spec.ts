@@ -1,4 +1,4 @@
-import { RoomsService } from '../rooms.service.js';
+import { LocalRoomsService as RoomsService } from '../../testing/local-rooms.service.js';
 function match(gameType: 'gomoku' | 'go' = 'gomoku', password = '') {
     const service = new RoomsService();
     const room = service.create('match', 'black', 4, gameType, { password });

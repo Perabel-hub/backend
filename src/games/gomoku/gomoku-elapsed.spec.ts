@@ -1,4 +1,4 @@
-import { RoomsService } from '../../rooms/rooms.service.js';
+import { LocalRoomsService as RoomsService } from '../../testing/local-rooms.service.js';
 describe('gomoku play duration', () => {
     afterEach(() => vi.useRealTimers());
     it('publishes pause timestamps and accumulates pauses independently of reconnect grace', () => {

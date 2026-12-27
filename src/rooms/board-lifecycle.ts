@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { GameRoom } from './room.types.js';
 import type { BoardState } from '../games/board/board.types.js';
+import { expireTurn, finishBoard } from './match-end.js';
 import type { GameRequest } from '../messaging/game-transport.js';
 import { initialJanggi, janggiCheck, janggiMoves } from '../games/board/janggi.js';
 
@@ -18,17 +19,46 @@ export function boardView(game: BoardState, viewerId?: string) {
     return { ...view, serverNow: Date.now(), canUndo: !!(undoState || boardUndoState) };
 }
 
-export const managedBoard = (room: GameRoom) => ['chess', 'janggi', 'othello'].includes(room.gameType);
+const managedBoard = (room: GameRoom) => ['chess', 'janggi', 'othello'].includes(room.gameType);
 const resetClock = (g: BoardState, now = Date.now()) => {
     g.endsAt = g.phase === 'playing' && g.turnSeconds ? now + g.turnSeconds * 1000 : undefined;
 };
-function finish(g: BoardState, winner: string | null, result: string) {
-    Object.assign(g, { phase: 'finished', winnerId: winner, result, turnId: '', finishedAt: Date.now(), legalMoves: [], endsAt: undefined, undoRequest: null, drawRequest: null, boardUndoState: undefined });
+
+/** Time both players have to pick a Janggi formation, independent of the turn limit. */
+export const JANGGI_SETUP_SECONDS = 60;
+const DEFAULT_FORMATION = 3;
+
+function placeFormation(g: BoardState, playerId: string, formation: number) {
+    const side = g.players.indexOf(playerId);
+    const row = side ? 0 : 81;
+    // Formation bits select whether each pair has the horse on the outside,
+    // measured from the player's own view.
+    for (const [bit, columns] of [[1, side ? [7, 6] : [1, 2]], [2, side ? [1, 2] : [7, 6]]] as const) {
+        const horse = side ? 'n' : 'N', elephant = side ? 'e' : 'E';
+        g.board[row + columns[0]] = formation & bit ? horse : elephant;
+        g.board[row + columns[1]] = formation & bit ? elephant : horse;
+    }
+    (g.setupReady ??= []).push(playerId);
 }
-export function advanceBoard(room: GameRoom) {
+
+function kickoff(g: BoardState) {
+    g.phase = 'playing';
+    g.startedAt = Date.now();
+    g.pausedDurationMs = 0;
+    g.positions = [g.board.map(p => p || '.').join('') + '0'];
+    g.check = janggiCheck(g.board, 0);
+    g.legalMoves = janggiMoves(g.board, 0);
+    resetClock(g);
+}
+
+/** Apply an elapsed deadline: missing formations use the default, and a late turn loses. */
+function advanceBoard(room: GameRoom) {
     const g = room.boardGame;
-    if (managedBoard(room) && g?.phase === 'playing' && g.endsAt && g.endsAt <= Date.now() && !Object.keys(room.disconnected ?? {}).length)
-        finish(g, g.players.find(id => id !== g.turnId) ?? null, '시간 초과 · 상대 승리');
+    if (g?.phase !== 'setup') return expireTurn(room);
+    if (g.endsAt && g.endsAt <= Date.now() && !Object.keys(room.disconnected ?? {}).length) {
+        for (const id of g.players) if (!g.setupReady?.includes(id)) placeFormation(g, id, DEFAULT_FORMATION);
+        kickoff(g);
+    }
     return room;
 }
 
@@ -51,8 +81,8 @@ export async function boardLifecycle(request: GameRequest, dispatch: (request: G
             g.phase = 'setup';
             g.setupReady = [];
             g.legalMoves = [];
-        }
-        resetClock(g);
+            g.endsAt = Date.now() + JANGGI_SETUP_SECONDS * 1000;
+        } else resetClock(g);
         return updated;
     }
     if (request.operation === 'advance') return advanceBoard(room);
@@ -63,36 +93,20 @@ export async function boardLifecycle(request: GameRequest, dispatch: (request: G
     if (!g || g.id !== data?.id || !room.players.includes(actor) || !g.players.includes(actor) || room.status !== 'playing' || g.phase === 'finished')
         throw new Error('현재 대국의 참가자만 요청할 수 있어요.');
     if (Object.keys(room.disconnected ?? {}).length) throw new Error('상대방의 재접속을 기다리고 있어요.');
+    const phase = g.phase;
     advanceBoard(room);
-    if (g.finishedAt !== null) return room;
+    // The deadline has already decided this command; publish that state instead.
+    if (g.phase !== phase) return room;
     if (request.operation === 'boardResign') {
-        finish(g, g.players.find(id => id !== actor) ?? null, '기권 · 상대 승리');
+        finishBoard(g, g.players.find(id => id !== actor) ?? null, '기권 · 상대 승리');
         return room;
     }
     if (data.moveNumber !== g.moves.length) throw new Error('최신 대국 상태를 확인해 주세요.');
     if (g.phase === 'setup') {
         if (data.action !== 'setup' || !Number.isInteger(data.formation) || Number(data.formation) < 0 || Number(data.formation) > 3 || g.setupReady?.includes(actor))
             throw new Error('포진을 선택해 주세요.');
-        const side = g.players.indexOf(actor);
-        const row = side ? 0 : 81;
-        // Formation bits select whether each pair has the horse on the outside,
-        // measured from the player's own view.
-        const formation = Number(data.formation);
-        for (const [bit, columns] of [[1, side ? [7, 6] : [1, 2]], [2, side ? [1, 2] : [7, 6]]] as const) {
-            const horse = side ? 'n' : 'N', elephant = side ? 'e' : 'E';
-            g.board[row + columns[0]] = formation & bit ? horse : elephant;
-            g.board[row + columns[1]] = formation & bit ? elephant : horse;
-        }
-        (g.setupReady ??= []).push(actor);
-        if (g.setupReady.length === 2) {
-            g.phase = 'playing';
-            g.startedAt = Date.now();
-            g.pausedDurationMs = 0;
-            g.positions = [g.board.map(p => p || '.').join('') + '0'];
-            g.check = janggiCheck(g.board, 0);
-            g.legalMoves = janggiMoves(g.board, 0);
-            resetClock(g);
-        }
+        placeFormation(g, actor, Number(data.formation));
+        if (g.setupReady?.length === g.players.length) kickoff(g);
         return room;
     }
     if (g.phase !== 'playing') throw new Error('진행 중인 대국을 확인해 주세요.');
@@ -118,7 +132,7 @@ export async function boardLifecycle(request: GameRequest, dispatch: (request: G
             g.undoRequest = null;
         } else {
             g.drawRequest = null;
-            if (action === 'drawAccept') finish(g, null, '합의 무승부');
+            if (action === 'drawAccept') finishBoard(g, null, '합의 무승부');
         }
         return room;
     }

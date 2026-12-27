@@ -1,4 +1,4 @@
-import { RoomsService } from '../rooms.service.js';
+import { LocalRoomsService as RoomsService } from '../../testing/local-rooms.service.js';
 describe('RoomsService', () => {
     it('creates unique Snowflake room IDs without overwriting existing rooms', () => {
         const service = new RoomsService();

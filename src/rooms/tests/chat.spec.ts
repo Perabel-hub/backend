@@ -1,4 +1,4 @@
-import { RoomsService } from '../rooms.service.js';
+import { LocalRoomsService as RoomsService } from '../../testing/local-rooms.service.js';
 import { RoomsGateway } from '../rooms.gateway.js';
 import type { Socket, Server } from 'socket.io';
 describe('waiting room chat', () => {
@@ -39,7 +39,7 @@ describe('waiting room chat', () => {
         expect(result).toMatchObject({ success: true, roomCode: room.roomCode, message: { clientMessageId: 'message-1', sentAt: expect.any(Number) } });
         expect(emit).toHaveBeenCalledWith('room:chat', { roomCode: room.roomCode, message: room.chat[0] });
     });
-    it('validates membership, message length and waiting phase without exposing chat in the lobby', () => {
+    it('validates membership, and message length without exposing chat in the lobby', () => {
         const s = new RoomsService(), r = s.create("chat", "host", 3), c = r.roomCode;
         s.join(c, "guest");
         s.join(c, "watcher");
@@ -55,7 +55,7 @@ describe('waiting room chat', () => {
         expect(r.chat).toHaveLength(100);
         expect(r.chat[0].text).toBe("5");
         s.start(c, "host");
-        expect(() => s.chat(c, "guest", "hello")).toThrow("대기방");
+        expect(s.chat(c, "guest", "hello").message.text).toBe("hello");
     });
 });
 describe("gomoku game chat", () => {

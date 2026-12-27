@@ -11,6 +11,8 @@ export interface GomokuState {
     drawClock?: { remainingMs: number; expiresAt: number };
     pausedAt?: number | null;
     allowUndo?: boolean;
+    /** Players who must complete another turn before offering a draw again. */
+    drawLocked?: string[];
     drawRequest?: { id: string; playerId: string; moveNumber: number } | null;
     undoRequest?: {
         playerId: string;
