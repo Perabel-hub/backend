@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - master
+      - develop
   pull_request:
   workflow_dispatch:
 
@@ -99,3 +100,34 @@ jobs:
             echo 'Docker disk usage after cleanup:'
             docker system df
           EOF
+
+  deploy-develop:
+    name: Deploy isolated develop environment
+    needs: verify
+    if: github.ref == 'refs/heads/develop' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    concurrency:
+      group: develop-deploy
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Deploy tested develop commit
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.GCP_SSH_KEY }}
+          GCP_HOST: ${{ secrets.GCP_HOST }}
+          GCP_USER: ${{ secrets.GCP_USER }}
+          DEPLOY_SHA: ${{ github.sha }}
+          DEPLOY_REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          : "${SSH_PRIVATE_KEY:?Set GCP_SSH_KEY}"
+          : "${GCP_HOST:?Set GCP_HOST}"
+          : "${GCP_USER:?Set GCP_USER}"
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
+          remote=$(printf 'bash -se -- %q %q' "$DEPLOY_SHA" "$DEPLOY_REPOSITORY")
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new "$GCP_USER@$GCP_HOST" "$remote" < scripts/deploy-develop.sh
