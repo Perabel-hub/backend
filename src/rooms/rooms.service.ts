@@ -6,7 +6,8 @@ import * as roster from './room-members.js';
 import { activeGame, commitGame, gameState } from './game-snapshot.js';
 import { syncGomokuSeats } from '../games/gomoku/gomoku-seats.js';
 import type { GameRoom } from './room.types.js';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { MaintenanceState } from './maintenance-state.js';
 import { expireTurn, forfeit } from './match-end.js';
 import { isGameType } from '../games/catalog.js';
 import { GameTransport, type GameOperation, type GameRequest } from '../messaging/game-transport.js';
@@ -21,9 +22,28 @@ export class RoomsService {
     private readonly recovery = new RoomRecovery();
     protected readonly rooms = new Map<string, GameRoom>();
 
-    constructor(private readonly transport: GameTransport) {}
+    constructor(private readonly transport: GameTransport, @Optional() readonly maintenance: MaintenanceState = new MaintenanceState()) {}
+
+    activeRooms() {
+        return this.findAll().filter(room => this.inFlight.has(room.roomCode) ||
+            (room.status === 'playing' && !this.isFinished(room)));
+    }
+
+    closeInactiveRooms() {
+        if (this.maintenance.snapshot().mode === 'normal') return [];
+        const active = new Set(this.activeRooms().map(room => room.roomCode));
+        const closed = this.findAll().filter(room => !active.has(room.roomCode));
+        for (const room of closed) {
+            this.settings.remove(room.roomCode);
+            this.kickedAccounts.delete(room.roomCode);
+            this.rooms.delete(room.roomCode);
+        }
+        return closed;
+    }
+
 
     async gameCommand(code: string, actor: string, operation: GameOperation, data?: unknown) {
+        if (operation === 'start') this.maintenance.assertOpen();
         const room = operation === 'advance' ? this.findOne(code) : this.member(code, actor);
         if (!room)
             throw new Error('방을 찾을 수 없습니다.');
@@ -155,6 +175,7 @@ export class RoomsService {
     }
 
     create(name: string, hostId: string, maxPlayer: number, gameType: unknown = 'gomoku', settings: InitialSettings = {}): GameRoom {
+        this.maintenance.assertOpen();
         if (!isGameType(gameType))
             throw new Error('지원하지 않는 게임이에요.');
         const roomCode = this.generateRoomCode();
@@ -198,6 +219,7 @@ export class RoomsService {
         if (this.members(room).includes(playerId)) {
             return room;
         }
+        this.maintenance.assertOpen();
         this.settings.verify(roomCode, password);
         if (this.members(room).length >= room.maxPlayer)
             throw new Error('방이 가득 찼어요.');
@@ -302,6 +324,7 @@ export class RoomsService {
         const room = this.member(roomCode, playerId);
         if (room.hostId !== playerId || (!force && !this.isFinished(room)))
             throw new Error('게임 종료 후 방장만 대기방으로 돌아갈 수 있어요.');
+        if (!this.isFinished(room)) this.maintenance.assertOpen();
         roster.assertConnected(room);
         return this.clearGame(room);
     }
