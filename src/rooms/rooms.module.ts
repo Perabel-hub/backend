@@ -6,9 +6,10 @@ import { RoomsService } from './rooms.service.js';
 import { RoomsGateway } from './rooms.gateway.js';
 import { GameTransport } from '../messaging/game-transport.js';
 import { AdminController } from './admin.controller.js';
+import { MaintenanceState } from './maintenance-state.js';
 @Module({
     imports: [AuthModule, LoggingModule],
-    providers: [RoomsService, RoomsGateway, GameTransport, BackendTokenVerifier],
+    providers: [MaintenanceState, RoomsService, RoomsGateway, GameTransport, BackendTokenVerifier],
     controllers: [AdminController],
 })
 export class RoomsModule {

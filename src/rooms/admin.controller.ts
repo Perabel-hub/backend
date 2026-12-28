@@ -1,4 +1,4 @@
-import { Controller, Get, Header, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Header, Post, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { AccessTokenGuard } from '../auth/auth.guard.js';
 import { AdminGuard } from '../auth/admin.guard.js';
@@ -15,6 +15,13 @@ export class AdminController {
   constructor(private readonly rooms: RoomsService, private readonly gateway: RoomsGateway,
     private readonly auth: AuthService, private readonly transport: GameTransport) {}
 
+  @Post('maintenance')
+  @Header('Cache-Control', 'no-store')
+  async maintenance(@Body() body: { locked?: unknown }) {
+    if (typeof body?.locked !== 'boolean') throw new BadRequestException('locked must be a boolean');
+    return this.gateway.setMaintenance(body.locked);
+  }
+
   @Get('overview')
   @Header('Cache-Control', 'no-store')
   async overview() {
@@ -26,14 +33,16 @@ export class AdminController {
       capacity: room.maxPlayer, locked: !!room.hasPassword,
       disconnected: Object.keys(room.disconnected ?? {}).length,
       phase: room.gomoku?.phase ?? room.boardGame?.phase ?? null,
+      startedAt: room.gomoku?.startedAt ?? room.boardGame?.startedAt ?? null,
     }));
     const memory = process.memoryUsage();
     return {
       generatedAt: Date.now(),
+      maintenance: this.rooms.maintenance.snapshot(),
       metrics: {
         connections: presence.guests + presence.users.length, authenticatedUsers: presence.users.length,
         guestConnections: presence.guests, registeredUsers: members.registeredUsers,
-        rooms: rooms.length, playingRooms: rooms.filter(room => room.status === 'playing' && room.phase !== 'finished').length,
+        rooms: rooms.length, playingRooms: this.rooms.activeRooms().length,
         players: rooms.reduce((sum, room) => sum + room.players, 0),
         spectators: rooms.reduce((sum, room) => sum + room.spectators, 0),
         disconnected: rooms.reduce((sum, room) => sum + room.disconnected, 0),
