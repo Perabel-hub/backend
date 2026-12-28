@@ -27,6 +27,14 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      - name: Check isolated development deployment
+        env:
+          NATS_TOKEN: ci-check-only
+          GAME_CORE_READ_TOKEN: ci-check-only
+        run: |
+          bash -n scripts/deploy-develop.sh
+          export PERABEL_DEVELOP_ENV_FILE="$PWD/.env.develop.example"
+          docker compose --project-name perabel-develop --env-file "$PERABEL_DEVELOP_ENV_FILE" -f docker-compose.develop.yaml config --quiet
 
   deploy:
     name: Deploy to GCP
