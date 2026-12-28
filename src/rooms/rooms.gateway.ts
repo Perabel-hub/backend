@@ -12,7 +12,7 @@ import { RoomDeadlines } from './room-deadlines.js';
     cors: {
         origin: (origin, callback) => {
             const allowed = (process.env.FRONTEND_ORIGINS ||
-                'http://localhost:3000,http://127.0.0.1:3000,https://front.perabel.net')
+                'http://localhost:3000,http://127.0.0.1:3000,https://perabel.net')
                 .split(',')
                 .map((item) => item.trim());
             callback(null, !origin || allowed.includes(origin));
