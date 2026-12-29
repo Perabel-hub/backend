@@ -35,6 +35,8 @@ jobs:
           bash -n scripts/deploy-develop.sh
           export PERABEL_DEVELOP_ENV_FILE="$PWD/.env.develop.example"
           docker compose --project-name perabel-develop --env-file "$PERABEL_DEVELOP_ENV_FILE" -f docker-compose.develop.yaml config --quiet
+      - name: Build the production image
+        run: docker build -t perabel-backend:test .
 
   deploy:
     name: Deploy to GCP
