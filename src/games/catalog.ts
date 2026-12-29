@@ -13,7 +13,7 @@ export const isTableGame = (value: unknown): value is TableGameType => includes(
 
 const TABLE_COUNTS: Record<TableGameType, readonly number[]> = {
     yacht: [2, 3, 4, 5, 6],
-    skullking: [2, 3, 4, 5, 6, 7, 8],
+    skullking: [3, 4, 5, 6, 7, 8],
     tichu: [4],
     mahjong: [4],
     yutnori: [2, 3, 4],
