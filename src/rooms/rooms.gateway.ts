@@ -1,7 +1,7 @@
 import type { GameOperation } from '../messaging/game-transport.js';
 import { ConnectedSocket, OnGatewayInit, MessageBody, OnGatewayDisconnect, OnGatewayConnection, SubscribeMessage, WebSocketGateway, WebSocketServer, } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
-import type { OnModuleDestroy } from '@nestjs/common';
+import { Logger, type OnModuleDestroy } from '@nestjs/common';
 import type { GameRoom } from './room.types.js';
 import { CommunicationLogger } from '../logging/communication-logger.service.js';
 import { BackendTokenVerifier } from '../auth/backend-token-verifier.js';
@@ -21,6 +21,10 @@ import { RoomDeadlines } from './room-deadlines.js';
 })
 export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, OnGatewayInit, OnModuleDestroy {
     private shuttingDown = false;
+    private readonly logger = new Logger(RoomsGateway.name);
+    private maintenanceTimer?: ReturnType<typeof setInterval>;
+    private maintenanceQueue: Promise<unknown> = Promise.resolve();
+    private maintenanceTickPending = false;
     private readonly recoveries = new Map<string, {
         roomCode: string;
         playerId: string;
@@ -98,6 +102,12 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
 
     afterInit(server: Server) {
         this.sessions.afterInit(server);
+        this.maintenanceTimer = setInterval(() => {
+            if (this.shuttingDown || this.maintenanceTickPending || this.roomsService.maintenance.snapshot().mode === 'normal') return;
+            this.maintenanceTickPending = true;
+            void this.queueMaintenance(() => this.sweepMaintenance()).catch(error => this.logger.error('Maintenance sweep failed', error)).finally(() => { this.maintenanceTickPending = false; });
+        }, 1000);
+        this.maintenanceTimer.unref();
     }
 
     @SubscribeMessage('auth:refresh')
@@ -107,6 +117,52 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
 
     handleConnection(client: Socket) {
         this.sessions.handleConnection(client);
+        client.emit('server:maintenance', this.roomsService.maintenance.snapshot());
+    }
+
+    private queueMaintenance<T>(task: () => Promise<T>): Promise<T> {
+        const next = this.maintenanceQueue.then(task);
+        this.maintenanceQueue = next.catch(() => {});
+        return next;
+    }
+
+    async setMaintenance(locked: boolean) {
+        return this.queueMaintenance(async () => {
+            const current = this.roomsService.maintenance.snapshot().mode;
+            if (!locked || current === 'normal') await this.roomsService.maintenance.set(locked ? 'draining' : 'normal');
+            this.server.emit('server:maintenance', this.roomsService.maintenance.snapshot());
+            if (locked) await this.sweepMaintenance();
+            return this.roomsService.maintenance.snapshot();
+        });
+    }
+
+    private async sweepMaintenance() {
+        if (this.roomsService.maintenance.snapshot().mode === 'normal') return;
+        const closed = this.roomsService.closeInactiveRooms();
+        for (const room of closed) {
+            this.deadlines.cancel(room.roomCode);
+            for (const [account, entry] of this.recoveries) {
+                if (entry.roomCode === room.roomCode) {
+                    clearTimeout(entry.timer);
+                    this.recoveries.delete(account);
+                }
+            }
+            for (const id of this.roomsService.members(room)) {
+                const client = this.server.sockets.sockets.get(id);
+                if (!client) continue;
+                if (client.data.roomCode === room.roomCode) delete client.data.roomCode;
+                await client.leave(room.roomCode);
+                if (client.connected) {
+                    await client.join('lobby');
+                    client.emit('room:maintenance-closed', { roomCode: room.roomCode });
+                }
+            }
+        }
+        if (closed.length) this.broadcastList();
+        if (this.roomsService.activeRooms().length === 0 && this.roomsService.maintenance.snapshot().mode === 'draining') {
+            await this.roomsService.maintenance.set('maintenance');
+            this.server.emit('server:maintenance', this.roomsService.maintenance.snapshot());
+        }
     }
 
     @SubscribeMessage('room:create')
@@ -161,8 +217,8 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
             roomCode = room.roomCode;
             await client.leave('lobby');
             await client.join(roomCode);
-            if (!client.connected)
-                throw new Error('Client disconnected');
+            if (!client.connected || !this.roomsService.findOne(roomCode))
+                throw new Error('방 생성이 취소되었습니다.');
             client.data.roomCode = roomCode;
             this.broadcastList();
             return { success: true, room: this.roomsService.view(room, client.id) };
@@ -171,6 +227,7 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
             if (roomCode) {
                 this.roomsService.leave(roomCode, client.id);
                 await client.leave(roomCode);
+                if (client.connected) await client.join('lobby');
             }
             return {
                 success: false,
@@ -227,8 +284,8 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
             joined = true;
             await client.leave('lobby');
             await client.join(room.roomCode);
-            if (!client.connected)
-                throw new Error('Client disconnected');
+            if (!client.connected || !this.roomsService.findOne(room.roomCode))
+                throw new Error('방 입장이 취소되었습니다.');
             client.data.roomCode = room.roomCode;
             this.broadcastRoom(room);
             this.broadcastList();
@@ -238,6 +295,7 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
             if (joined) {
                 this.roomsService.leave(roomCode, client.id);
                 await client.leave(roomCode);
+                if (client.connected) await client.join('lobby');
             }
             return {
                 success: false,
@@ -338,6 +396,7 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
     }
     onModuleDestroy() {
         this.shuttingDown = true;
+        clearInterval(this.maintenanceTimer);
         this.recoveries.forEach((entry) => clearTimeout(entry.timer));
         this.recoveries.clear();
         this.sessions.destroy();

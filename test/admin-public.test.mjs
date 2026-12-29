@@ -43,9 +43,9 @@ test('guests can list rooms and all other packets are rejected before any handle
 });
 
 test('guest connections have no auth timers, account replacement or recoveries and are removed on disconnect', async () => {
-  const gateway = new RoomsGateway({}, { verify: () => assert.fail('Guest must not authenticate') }, { socket: () => assert.fail('Guest must not enter authenticated logging') });
+  const gateway = new RoomsGateway({ maintenance: { snapshot: () => ({ mode: 'normal' }) } }, { verify: () => assert.fail('Guest must not authenticate') }, { socket: () => assert.fail('Guest must not enter authenticated logging') });
   let middleware, joined;
-  const client = { id: 'guest-1', data: { guest: true }, connected: true, use: fn => { middleware = fn; }, join: room => { joined = room; } };
+  const client = { id: 'guest-1', data: { guest: true }, connected: true, use: fn => { middleware = fn; }, join: room => { joined = room; }, emit: () => {} };
   gateway.handleConnection(client);
   assert.equal(joined, 'lobby'); assert.equal(gateway.presence().guests, 1); assert.equal(gateway.presence().users.length, 0);
   let reached = false; middleware(['room:create', () => {}], () => { reached = true; }); assert.equal(reached, false);
@@ -57,7 +57,7 @@ test('admin overview uses both guards and never returns room chat, cards, passwo
   let applied;
   const AccessTokenGuard = class {};
   const { AdminController } = load('../src/rooms/admin.controller.ts', {
-    '@nestjs/common': { Controller: decorator, Get: decorator, Header: decorator, UseGuards: (...values) => { applied = values; return () => {}; } },
+    '@nestjs/common': { Controller: decorator, Get: decorator, Post: decorator, Body: decorator, BadRequestException: class extends Error {}, Header: decorator, UseGuards: (...values) => { applied = values; return () => {}; } },
     '@nestjs/swagger': { ApiBearerAuth: decorator, ApiTags: decorator },
     '../auth/auth.guard.js': { AccessTokenGuard }, '../auth/admin.guard.js': guards,
     '../auth/auth.service.js': { AuthService: class {} }, '../messaging/game-transport.js': { GameTransport: class {} },
@@ -65,7 +65,7 @@ test('admin overview uses both guards and never returns room chat, cards, passwo
   });
   assert.equal(applied[0], AccessTokenGuard); assert.equal(applied[1], guards.AdminGuard);
   const room = { roomCode: 'ABC123', name: '한 판', gameType: 'go', status: 'playing', players: ['p'], spectatorIds: ['s'], maxPlayer: 7, hasPassword: true, chat: ['private-chat'], password: 'private-password', boardGame: { phase: 'playing', positions: ['private-board'] } };
-  const controller = new AdminController({ findAll: () => [room] }, { presence: () => ({ guests: 2, users: [{ userId: 'a', roomCode: null, connectedAt: 1 }] }) }, { adminAccounts: async () => ({ registeredUsers: 5, nicknames: { a: '관리자' } }) }, { isConnected: () => true });
+  const controller = new AdminController({ findAll: () => [room], activeRooms: () => [room], maintenance: { snapshot: () => ({ mode: 'normal', updatedAt: 1 }) } }, { presence: () => ({ guests: 2, users: [{ userId: 'a', roomCode: null, connectedAt: 1 }] }) }, { adminAccounts: async () => ({ registeredUsers: 5, nicknames: { a: '관리자' } }) }, { isConnected: () => true });
   const overview = await controller.overview();
   assert.equal(overview.metrics.connections, 3); assert.equal(overview.metrics.playingRooms, 1);
   assert.equal(overview.users[0].nickname, '관리자');

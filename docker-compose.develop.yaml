@@ -1,0 +1,102 @@
+# Separate stack: never run this with the production project name.
+name: perabel-develop
+x-worker: &worker
+  environment:
+    NODE_ENV: production
+    NATS_SERVERS: nats://nats:4222
+    NATS_TOKEN: ${NATS_TOKEN:?Set a separate development NATS token}
+    HEALTH_PORT: '3010'
+  depends_on: [nats]
+  init: true
+  restart: unless-stopped
+services:
+  mongo:
+    image: mongo:8
+    volumes:
+      - develop-mongo:/data/db
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+  nats:
+    image: nats:2.11-alpine
+    command: ['--auth', '${NATS_TOKEN:?Set NATS_TOKEN}', '--http_port', '8222']
+    restart: unless-stopped
+  backend:
+    build: .
+    env_file: ${PERABEL_DEVELOP_ENV_FILE:?Set a dedicated development env file}
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: '3001'
+      TRUST_PROXY_HOPS: '1'
+      TZ: Asia/Seoul
+      MONGODB_URI: mongodb://mongo:27017/perabel_develop
+      MONGODB_DB_NAME: perabel_develop
+      NATS_SERVERS: nats://nats:4222
+      NATS_TOKEN: ${NATS_TOKEN:?Set NATS_TOKEN}
+      FRONTEND_ORIGINS: https://develop.perabel.net
+      GOOGLE_REDIRECT_URI: https://develop.perabel.net/api/auth/callback
+      GOOGLE_REDIRECT_URIS: https://develop.perabel.net/api/auth/callback
+      GCS_PROFILE_BUCKET: perabel-develop-profile-images
+      PROFILE_IMAGE_BASE_URL: https://develop.perabel.net
+      SNOWFLAKE_WORKER_ID: '1'
+    ports: ['127.0.0.1:3101:3001']
+    depends_on:
+      mongo:
+        condition: service_healthy
+      nats:
+        condition: service_started
+    init: true
+    restart: unless-stopped
+  frontend:
+    build:
+      context: ../frontend
+      args:
+        NEXT_PUBLIC_PERABEL_SERVER_URL: https://develop.perabel.net
+    environment:
+      TZ: Asia/Seoul
+      APP_ORIGIN: https://develop.perabel.net
+      AUTH_API_URL: http://backend:3001
+    ports: ['127.0.0.1:3100:3000']
+    depends_on: [backend]
+    init: true
+    restart: unless-stopped
+    healthcheck:
+      test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:3000/api/auth/session').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+  gomoku-server:
+    <<: *worker
+    build:
+      context: ../gomoku-server
+      secrets: [game_core_token]
+  go-server:
+    <<: *worker
+    build:
+      context: ../go-server
+      secrets: [game_core_token]
+  chess-server:
+    <<: *worker
+    build:
+      context: ../chess-server
+      secrets: [game_core_token]
+  janggi-server:
+    <<: *worker
+    build:
+      context: ../janggi-server
+      secrets: [game_core_token]
+  othello-server:
+    <<: *worker
+    build:
+      context: ../othello-server
+      secrets: [game_core_token]
+volumes:
+  develop-mongo:
+secrets:
+  game_core_token:
+    environment: GAME_CORE_READ_TOKEN
