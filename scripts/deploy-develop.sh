@@ -12,6 +12,14 @@ case "$repository" in
   Perabel-hub/perabel-janggi) service=janggi-server ;;
   Perabel-hub/perabel-chess) service=chess-server ;;
   Perabel-hub/perabel-othello) service=othello-server ;;
+  Perabel-hub/perabel-yacht) service=yacht-server ;;
+  Perabel-hub/perabel-skullking) service=skullking-server ;;
+  Perabel-hub/perabel-tichu) service=tichu-server ;;
+  Perabel-hub/perabel-mahjong) service=mahjong-server ;;
+  Perabel-hub/perabel-yutnori) service=yutnori-server ;;
+  Perabel-hub/perabel-mighty) service=mighty-server ;;
+  Perabel-hub/perabel-dixit) service=dixit-server ;;
+  Perabel-hub/perabel-quoridor) service=quoridor-server ;;
   *) echo "Unknown repository" >&2; exit 1 ;;
 esac
 root="$HOME/perabel-develop"
@@ -64,7 +72,8 @@ checkout() {
 }
 # First bootstrap clones all sibling develop repositories; subsequent deploys update only the tested repository.
 checkout "$service"
-for name in backend frontend gomoku-server go-server chess-server janggi-server othello-server; do
+for name in backend frontend gomoku-server go-server chess-server janggi-server othello-server \
+  yacht-server skullking-server tichu-server mahjong-server yutnori-server mighty-server dixit-server quoridor-server; do
   [[ "$name" == "$service" ]] || checkout "$name"
 done
 token_file="$HOME/.config/perabel/game-core-token"

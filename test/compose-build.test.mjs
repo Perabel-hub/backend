@@ -5,16 +5,18 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { GAME_TYPES } from '../dist/games/catalog.js';
 
 const script = fileURLToPath(new URL('../scripts/compose-build.sh', import.meta.url));
-const compose = readFileSync(new URL('../docker-compose.yaml', import.meta.url), 'utf8');
+const compose = readFileSync(new URL('../docker-compose.yaml', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
 const workflow = readFileSync(new URL('../.github/workflows/deploy.yml', import.meta.url), 'utf8');
 const linux = { skip: process.platform === 'win32' ? 'Shell tests run on Linux CI.' : false };
 
 test('central Compose uses an environment-backed build-only secret', () => {
   assert.match(compose, /game_core_token:\s*environment: GAME_CORE_READ_TOKEN/);
   assert.doesNotMatch(compose, /file:.*game-core-token/);
-  assert.equal((compose.match(/secrets: \[game_core_token\]/g) || []).length, 5);
+  assert.equal((compose.match(/secrets: \[game_core_token\]/g) || []).length, GAME_TYPES.length);
+  for (const game of GAME_TYPES) assert.match(compose, new RegExp(`context: \\.\\./${game}-server\\n`));
   assert.match(workflow, /bash scripts\/compose-build\.sh up -d --build/);
 });
 

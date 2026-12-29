@@ -1,5 +1,5 @@
 import type { GameRequest } from '../messaging/game-transport.js';
-import { activeGame } from './game-snapshot.js';
+import { duelGame } from './game-snapshot.js';
 import type { GameRoom } from './room.types.js';
 
 const drawResponseMs = 15_000;
@@ -10,7 +10,7 @@ function offersDraw({ operation, data }: GameRequest) {
 }
 
 export async function withDrawClock(request: GameRequest, dispatch: (request: GameRequest) => Promise<GameRoom>) {
-    const game = activeGame(request.room);
+    const game = duelGame(request.room);
     const clock = game?.drawClock;
     const hadRequest = !!game?.drawRequest;
     if (game?.phase === 'playing' && clock && request.operation === 'advance' && clock.expiresAt <= Date.now()) {
@@ -26,7 +26,7 @@ export async function withDrawClock(request: GameRequest, dispatch: (request: Ga
         throw new Error('한 수를 더 둔 뒤 무승부를 다시 요청할 수 있어요.');
     const moveCount = game?.moves.length ?? 0;
     const updated = await dispatch(request);
-    const next = activeGame(updated);
+    const next = duelGame(updated);
     if (!next) return updated;
     if (next.phase !== 'playing') {
         if (clock) next.drawRequest = null;

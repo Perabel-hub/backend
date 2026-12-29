@@ -1,0 +1,200 @@
+import 'reflect-metadata';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { RoomsService } from '../dist/rooms/rooms.service.js';
+import { GAME_TYPES, playerCounts } from '../dist/games/catalog.js';
+import { readGameOptions } from '../dist/games/game-options.js';
+
+/** Stands in for a worker: everyone answers at once, then the game ends. */
+function setup({ gameType = 'dixit', players = ['a', 'b', 'c'], maxPlayer = 8, options, ...start } = {}) {
+  const requests = [];
+  const transport = {
+    async request(request) {
+      requests.push(request);
+      await new Promise(resolve => setImmediate(resolve));
+      const { room, operation, actor, data } = structuredClone(request);
+      if (operation === 'start') {
+        room.status = 'playing';
+        room.tableGame = {
+          id: 'game', type: room.gameType, phase: 'playing', players: room.players, stage: 'match', step: 1,
+          turnIds: [...room.players], turnSeconds: 60, startedAt: Date.now(), finishedAt: null, absent: [],
+          endsAt: Date.now() + 60000, wakeAt: Date.now() + 60000,
+          scores: room.players.map(() => 0), winnerIds: [], result: '', log: [], options: room.gameOptions,
+          view: { shown: 1 }, hands: room.players.map(id => ({ cards: `cards of ${id}` })), secret: { deck: 'deck' }, ...start,
+        };
+      } else {
+        const game = room.tableGame;
+        if (!game.turnIds.includes(actor)) throw new Error('내 차례에 진행할 수 있어요.');
+        game.view.last = data.action;
+        game.turnIds = game.turnIds.filter(id => id !== actor);
+        if (!game.turnIds.length) Object.assign(game, { phase: 'finished', winnerIds: [actor] });
+      }
+      return room;
+    },
+  };
+  const service = new RoomsService(transport);
+  const room = service.create('table', players[0], maxPlayer, gameType, { gameOptions: options });
+  for (const id of players.slice(1)) service.join(room.roomCode, id);
+  return { service, room, requests, code: room.roomCode, start: () => service.gameCommand(room.roomCode, players[0], 'start') };
+}
+
+test('every game has valid default options and rejects unknown values', () => {
+  for (const type of GAME_TYPES) {
+    const options = readGameOptions(type);
+    assert.deepEqual(readGameOptions(type, options), options);
+    assert.throws(() => readGameOptions(type, { seating: 'elsewhere' }));
+    assert.ok(playerCounts(type).length);
+  }
+  assert.throws(() => readGameOptions('yacht', { turnSeconds: 5 }));
+  assert.throws(() => readGameOptions('yacht', []));
+  assert.equal(readGameOptions('yacht', { turnSeconds: 0 }).turnSeconds, 0);
+  assert.equal('turnSeconds' in readGameOptions('chess'), false);
+  assert.equal('other' in readGameOptions('yacht', { other: 1 }), false);
+});
+
+test('seats follow the game and the size of the room', () => {
+  const { service, room, code } = setup({ gameType: 'yacht', maxPlayer: 4, players: ['a', 'b', 'c', 'd'] });
+  assert.deepEqual(room.gomokuSeats, ['a', 'b', 'c', 'd']);
+  service.changeSeat(code, 'a', 4);
+  assert.deepEqual(room.players, ['d', 'b', 'c', 'a']);
+  assert.throws(() => service.changeSeat(code, 'b', 1), /방장/);
+  assert.throws(() => service.changeSeat(code, 'a', 5));
+  service.changeRole(code, 'c', 'spectator');
+  service.changeSeat(code, 'b', 3);
+  assert.deepEqual(room.gomokuSeats, ['d', null, 'b', 'a']);
+  service.selectGame(code, 'a', 'gomoku');
+  assert.deepEqual(room.players, ['d', 'b']);
+  assert.deepEqual(room.spectatorIds, ['c', 'a']);
+  assert.equal(room.gameOptions.rolls, undefined);
+  service.selectGame(code, 'a', 'mighty');
+  assert.equal(room.maxPlayer, 5);
+  assert.equal(room.gomokuSeats.length, 5);
+  assert.throws(() => service.configureRoom(code, 'a', { name: 'x', maxPlayers: 4 }), /5명/);
+  assert.throws(() => service.create('x', 'z', 4, 'mighty'), /5명/);
+});
+
+test('changing options keeps the others and never breaks the room', () => {
+  const { service, room, code } = setup({ options: { target: 15 } });
+  service.configureRoom(code, 'a', { name: 'x', maxPlayers: 8, gameOptions: { hand: 5, turnSeconds: 90 } });
+  assert.deepEqual(room.gameOptions, { seating: 'seat', target: 15, hand: 5, turnSeconds: 90 });
+  assert.throws(() => service.configureRoom(code, 'a', { name: 'y', maxPlayers: 8, gameOptions: { hand: 9 } }));
+  assert.equal(room.name, 'x');
+  service.configureRoom(code, 'a', { name: 'x', maxPlayers: 3 });
+  assert.equal(room.gomokuSeats.length, 3);
+});
+
+test('a hand reaches only its own seat and the secret part nobody', async () => {
+  const { service, room, start } = setup();
+  service.join(room.roomCode, 'watcher');
+  await start();
+  service.join(room.roomCode, 'late');
+  const view = service.view(room, 'b');
+  assert.equal(view.tableGame.hand.cards, 'cards of b');
+  for (const id of ['a', 'b', 'c', 'late', undefined]) {
+    const text = JSON.stringify(service.view(room, id));
+    assert.equal(text.includes('deck'), false);
+    for (const other of ['a', 'b', 'c']) assert.equal(text.includes(`cards of ${other}`), other === id);
+  }
+  assert.equal(service.view(room, 'a', true).tableGame, null);
+});
+
+test('hidden turns are shown only to the players they concern', async () => {
+  const { service, room, start } = setup({ turnHidden: true, turnIds: ['b', 'c'] });
+  await start();
+  assert.deepEqual(service.view(room, 'a').tableGame.turnIds, []);
+  assert.deepEqual(service.view(room, 'b').tableGame.turnIds, ['b']);
+  assert.equal('turnHidden' in service.view(room, 'b').tableGame, false);
+});
+
+test('simultaneous answers are queued instead of refused', async () => {
+  const { service, room, code, start, requests } = setup();
+  await start();
+  const act = id => service.gameCommand(code, id, 'tableAction', { id: 'game', step: 1, action: { type: 'match' } });
+  const twice = act('a');
+  await Promise.all([twice, act('b'), act('c')]);
+  assert.equal(room.tableGame.phase, 'finished');
+  assert.equal(requests.length, 4);
+  await assert.rejects(Promise.all([act('a'), act('a'), act('a')]));
+});
+
+test('only an allowed number of players can start', async () => {
+  const { service, code, start } = setup({ gameType: 'quoridor', maxPlayer: 4 });
+  await assert.rejects(start(), /2, 4명/);
+  service.changeRole(code, 'c', 'spectator');
+  await start();
+});
+
+test('random seating keeps the same players', async () => {
+  const players = ['a', 'b', 'c', 'd', 'e', 'f'];
+  const orders = new Set();
+  for (let i = 0; i < 12; i++) {
+    const { room, start } = setup({ gameType: 'yacht', players, options: { seating: 'random' } });
+    await start();
+    assert.deepEqual([...room.players].sort(), players);
+    assert.deepEqual(room.players, room.tableGame.players);
+    assert.deepEqual(room.gomokuSeats.filter(Boolean), room.players);
+    orders.add(room.players.join());
+  }
+  assert.ok(orders.size > 1);
+});
+
+test('the others play on when someone leaves, and the last one wins', async () => {
+  const { service, room, code, start } = setup();
+  for (const id of ['a', 'b', 'c']) service.updateMemberProfile(code, id, { name: id, photo: '' });
+  await start();
+  service.leave(code, 'a');
+  const game = room.tableGame;
+  assert.equal(game.phase, 'playing');
+  assert.deepEqual(game.absent, ['a']);
+  assert.ok(game.wakeAt < Date.now() + 1500);
+  assert.equal(room.memberProfiles.a.name, 'a');
+  assert.equal(room.hostId, 'b');
+  service.resignTable(code, 'b', 'game');
+  assert.equal(game.phase, 'finished');
+  assert.deepEqual(game.winnerIds, ['c']);
+  assert.throws(() => service.resignTable(code, 'c', 'game'));
+  service.returnToRoom(code, 'b');
+  service.returnToRoom(code, 'c');
+  assert.equal(room.tableGame, null);
+  assert.deepEqual(Object.keys(room.memberProfiles).sort(), ['b', 'c']);
+});
+
+test('a team wins when the whole other team is gone', async () => {
+  const { service, room, code, start } = setup({ gameType: 'tichu', players: ['a', 'b', 'c', 'd'], teams: [0, 1, 0, 1] });
+  await start();
+  service.leave(code, 'a');
+  service.leave(code, 'b');
+  assert.equal(room.tableGame.phase, 'playing');
+  service.leave(code, 'd');
+  assert.equal(room.tableGame.phase, 'finished');
+  assert.deepEqual(room.tableGame.winnerIds, ['a', 'c']);
+});
+
+test('a reconnect keeps the seat and pushes back the clocks', async t => {
+  const { service, room, code, start } = setup();
+  await start();
+  const { endsAt, wakeAt } = room.tableGame;
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  service.suspend(code, 'b');
+  t.mock.timers.tick(5000);
+  service.resume(code, 'b', 'new-b');
+  assert.equal(room.tableGame.players[1], 'new-b');
+  assert.ok(room.tableGame.turnIds.includes('new-b'));
+  assert.equal(room.tableGame.endsAt, endsAt + 5000);
+  assert.equal(room.tableGame.wakeAt, wakeAt + 5000);
+  assert.equal(room.tableGame.pausedDurationMs, 5000);
+  service.resignTable(code, 'new-b', 'game');
+  assert.equal(service.suspend(code, 'new-b'), null);
+});
+
+test('undo can be switched off for board games', async () => {
+  const { LocalRoomsService } = await import('../dist/testing/local-rooms.service.js');
+  for (const gameType of ['chess', 'othello', 'go']) {
+    const service = new LocalRoomsService();
+    const room = service.create('x', 'a', 2, gameType, { gameOptions: { undo: false } });
+    service.join(room.roomCode, 'b');
+    await service.gameCommand(room.roomCode, 'a', 'start');
+    await assert.rejects(service.gameCommand(room.roomCode, 'a', 'boardMove',
+      { id: room.boardGame.id, moveNumber: 0, action: 'undoRequest' }), /무르기를 허용하지/);
+  }
+});

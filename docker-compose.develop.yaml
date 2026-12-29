@@ -95,6 +95,46 @@ services:
     build:
       context: ../othello-server
       secrets: [game_core_token]
+  yacht-server:
+    <<: *worker
+    build:
+      context: ../yacht-server
+      secrets: [game_core_token]
+  skullking-server:
+    <<: *worker
+    build:
+      context: ../skullking-server
+      secrets: [game_core_token]
+  tichu-server:
+    <<: *worker
+    build:
+      context: ../tichu-server
+      secrets: [game_core_token]
+  mahjong-server:
+    <<: *worker
+    build:
+      context: ../mahjong-server
+      secrets: [game_core_token]
+  yutnori-server:
+    <<: *worker
+    build:
+      context: ../yutnori-server
+      secrets: [game_core_token]
+  mighty-server:
+    <<: *worker
+    build:
+      context: ../mighty-server
+      secrets: [game_core_token]
+  dixit-server:
+    <<: *worker
+    build:
+      context: ../dixit-server
+      secrets: [game_core_token]
+  quoridor-server:
+    <<: *worker
+    build:
+      context: ../quoridor-server
+      secrets: [game_core_token]
 volumes:
   develop-mongo:
 secrets:

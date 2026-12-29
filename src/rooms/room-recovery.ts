@@ -11,6 +11,7 @@ export class RoomRecovery {
             if (room.boardGame && room.boardGame.phase !== 'finished') room.boardGame.pausedAt = pausedAt;
             if (room.gomoku?.phase === 'playing')
                 room.gomoku.pausedAt = pausedAt;
+            if (room.tableGame?.phase === 'playing') room.tableGame.pausedAt = pausedAt;
         }
         room.disconnected ??= {};
         room.disconnected[id] = deadline;
@@ -50,6 +51,7 @@ export class RoomRecovery {
         room.disconnected = replace(room.disconnected) as Record<string, number>;
         room.gomoku = replace(room.gomoku) as GameRoom['gomoku'];
         room.boardGame = replace(room.boardGame) as GameRoom['boardGame'];
+        room.tableGame = replace(room.tableGame) as GameRoom['tableGame'];
         delete room.disconnected![newId];
         this.unpause(room);
         return room;
@@ -73,6 +75,16 @@ export class RoomRecovery {
             const g = room.boardGame;
             if (since !== undefined) {
                 if (g.endsAt) g.endsAt += Date.now() - since;
+                g.pausedDurationMs = (g.pausedDurationMs ?? 0) + Math.max(0, (g.finishedAt ?? Date.now()) - since);
+            }
+            g.pausedAt = null;
+        }
+        if (room.tableGame) {
+            const g = room.tableGame;
+            if (since !== undefined) {
+                const paused = Date.now() - since;
+                if (g.endsAt) g.endsAt += paused;
+                if (g.wakeAt) g.wakeAt += paused;
                 g.pausedDurationMs = (g.pausedDurationMs ?? 0) + Math.max(0, (g.finishedAt ?? Date.now()) - since);
             }
             g.pausedAt = null;

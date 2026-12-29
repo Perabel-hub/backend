@@ -4,18 +4,30 @@ import { withDrawClock } from './draw-clock.js';
 import { RoomRecovery } from './room-recovery.js';
 import * as roster from './room-members.js';
 import { activeGame, commitGame, gameState } from './game-snapshot.js';
-import { syncGomokuSeats } from '../games/gomoku/gomoku-seats.js';
+import { capacity, syncSeats } from './room-seats.js';
+import { giveUpSeat, tableView } from '../games/table/table.js';
+import { readGameOptions } from '../games/game-options.js';
 import type { GameRoom } from './room.types.js';
 import { Injectable, Optional } from '@nestjs/common';
 import { MaintenanceState } from './maintenance-state.js';
 import { expireTurn, forfeit } from './match-end.js';
-import { isGameType } from '../games/catalog.js';
+import { isGameType, isTableGame, minPlayers, playerCounts } from '../games/catalog.js';
 import { GameTransport, type GameOperation, type GameRequest } from '../messaging/game-transport.js';
 import { randomInt } from 'node:crypto';
 import { nextSnowflakeId } from '../ids/snowflake.js';
+
+function shuffle(items: string[]) {
+    for (let i = items.length - 1; i > 0; i--) {
+        const j = randomInt(i + 1);
+        [items[i], items[j]] = [items[j], items[i]];
+    }
+}
+
 @Injectable()
 export class RoomsService {
-    private readonly inFlight = new Set<string>();
+    private readonly inFlight = new Map<string, Promise<unknown>>();
+    /** Table requests waiting for their turn, one per player and room. */
+    private readonly waiting = new Set<string>();
     // Account IDs are never included in room views or worker snapshots.
     private readonly kickedAccounts = new Map<string, Set<string>>();
     private readonly settings = new RoomSettings();
@@ -44,27 +56,64 @@ export class RoomsService {
 
     async gameCommand(code: string, actor: string, operation: GameOperation, data?: unknown) {
         if (operation === 'start') this.maintenance.assertOpen();
+        // Several players may answer at the same moment at a table, so their requests take turns.
+        // Nothing may be awaited between the end of this loop and the next `inFlight.set`.
+        if (isTableGame(this.findOne(code)?.gameType)) {
+            const key = `${code}:${actor}`;
+            if (this.waiting.has(key)) throw new Error('이전 게임 요청을 처리 중이에요.');
+            this.waiting.add(key);
+            while (this.inFlight.has(code)) await this.inFlight.get(code)!.catch(() => {});
+            this.waiting.delete(key);
+        }
         const room = operation === 'advance' ? this.findOne(code) : this.member(code, actor);
         if (!room)
             throw new Error('방을 찾을 수 없습니다.');
         if (this.inFlight.has(code))
             throw new Error('이전 게임 요청을 처리 중이에요.');
+        if (operation === 'start') this.assertCanStart(room, actor);
         // Chat and profile photos stay on the central server; omit them before cloning.
         const state = gameState(room);
         const snapshot = structuredClone({ ...state, chat: [], memberProfiles: {} });
+        if (operation === 'start' && room.gameOptions?.seating === 'random') shuffle(snapshot.players);
         const request: GameRequest = { version: 1, gameType: room.gameType, operation, room: snapshot, actor, data };
         const before = JSON.stringify(state);
-        this.inFlight.add(code);
+        const dispatch = (req: GameRequest) => this.transport.request(req);
+        const reply = isTableGame(room.gameType)
+            ? dispatch(request) : withDrawClock(request, cmd => boardLifecycle(cmd, dispatch));
+        this.inFlight.set(code, reply);
         try {
-            const updated = await withDrawClock(request, cmd => boardLifecycle(cmd, req => this.transport.request(req)));
+            const updated = await reply;
 
             if (this.findOne(code) !== room || before !== JSON.stringify(gameState(room)))
                 throw new Error('방 상태가 변경되었습니다. 다시 시도해 주세요.');
-            return commitGame(room, updated, operation);
+            commitGame(room, updated, operation);
+            if (operation === 'start') {
+                room.players = [...snapshot.players];
+                room.gomokuSeats = undefined;
+                syncSeats(room);
+            }
+            return room;
         }
         finally {
             this.inFlight.delete(code);
         }
+    }
+
+    private assertCanStart(room: GameRoom, actor: string) {
+        const counts = playerCounts(room.gameType);
+        if (room.hostId === actor && room.status === 'watting' && !counts.includes(room.players.length))
+            throw new Error(`이 게임은 ${counts.join(', ')}명일 때 시작할 수 있어요.`);
+    }
+
+    resignTable(code: string, actor: string, id: unknown) {
+        const room = this.member(code, actor);
+        const game = room.tableGame;
+        if (!game || game.id !== id || game.phase !== 'playing' ||
+            !game.players.includes(actor) || game.absent.includes(actor))
+            throw new Error('현재 게임의 참가자만 기권할 수 있어요.');
+        roster.assertConnected(room);
+        giveUpSeat(game, actor);
+        return room;
     }
 
     assertJoinAllowed(roomCode: string, accountId: string) {
@@ -109,6 +158,8 @@ export class RoomsService {
         if (room) expireTurn(room);
         if (!room ||
             !this.members(room).includes(id) ||
+            // Nobody waits for a player whose seat is already played for them.
+            (room.tableGame?.phase === 'playing' && room.tableGame.absent.includes(id)) ||
             (room.status === 'playing' &&
                 !room.players.includes(id) &&
                 !this.isFinished(room)))
@@ -139,7 +190,7 @@ export class RoomsService {
     }
 
     capacity(room: GameRoom) {
-        return roster.capacity(room);
+        return capacity(room);
     }
 
     changeRole(roomCode: string, actor: string, role: unknown, target: unknown = actor, seat?: unknown) {
@@ -178,6 +229,8 @@ export class RoomsService {
         this.maintenance.assertOpen();
         if (!isGameType(gameType))
             throw new Error('지원하지 않는 게임이에요.');
+        if (maxPlayer < minPlayers(gameType))
+            throw new Error(`이 게임은 정원이 ${minPlayers(gameType)}명 이상이어야 해요.`);
         const roomCode = this.generateRoomCode();
         const room: GameRoom = {
             ...this.settings.initialize(roomCode, gameType, settings),
@@ -197,7 +250,7 @@ export class RoomsService {
             gameType,
             gomoku: null,
         };
-        syncGomokuSeats(room);
+        syncSeats(room);
         this.rooms.set(room.roomCode, room);
         return room;
     }
@@ -227,7 +280,7 @@ export class RoomsService {
             room.players.push(playerId);
         else
             room.spectatorIds.push(playerId);
-        syncGomokuSeats(room);
+        syncSeats(room);
         return room;
     }
 
@@ -236,7 +289,8 @@ export class RoomsService {
         if (!room) {
             return null;
         }
-        if (room.memberProfiles)
+        // The table still shows the name of a player whose seat plays on.
+        if (room.memberProfiles && !room.tableGame?.players.includes(playerId))
             delete room.memberProfiles[playerId];
         room.returnedIds = room.returnedIds?.filter((id) => id !== playerId);
         if (room.disconnected)
@@ -244,7 +298,7 @@ export class RoomsService {
         this.recovery.unpause(room);
         room.spectatorIds = room.spectatorIds.filter((id) => id !== playerId);
         room.players = room.players.filter((id) => id !== playerId);
-        syncGomokuSeats(room);
+        syncSeats(room);
         room.readyPlayerIds = room.readyPlayerIds.filter((id) => id !== playerId);
         if (this.members(room).length === 0) {
             this.settings.remove(roomCode);
@@ -259,12 +313,13 @@ export class RoomsService {
         return this.reconcileReturns(room);
     }
     view(room: GameRoom, viewerId?: string, summary = false) {
-        const { gomoku, boardGame, chat, memberProfiles, ...base } = room;
+        const { gomoku, boardGame, tableGame, chat, memberProfiles, ...base } = room;
         return {
             ...base,
             ...(summary ? {} : { chat, memberProfiles }),
             gomoku: !summary && gomoku ? { ...gomoku, serverNow: Date.now() } : null,
             boardGame: !summary && boardGame ? boardView(boardGame, viewerId) : null,
+            tableGame: !summary && tableGame ? tableView(tableGame, viewerId) : null,
         };
     }
 
@@ -301,19 +356,24 @@ export class RoomsService {
             throw new Error('지원하지 않는 게임이에요.');
         if (room.gameType !== gameType) {
             room.gameType = gameType;
+            room.gameOptions = readGameOptions(gameType);
+            room.maxPlayer = Math.max(room.maxPlayer, minPlayers(gameType));
             delete room.gomokuSeats;
-            room.spectatorIds.push(...room.players.splice(this.capacity(room)));
             room.readyPlayerIds = [];
             room.gomoku = null;
             room.boardGame = null;
+            room.tableGame = null;
         }
-        syncGomokuSeats(room);
+        syncSeats(room);
         return room;
     }
 
     private clearGame(room: GameRoom) {
         room.boardGame = null;
         room.gomoku = null;
+        room.tableGame = null;
+        const members = this.members(room);
+        room.memberProfiles = Object.fromEntries(Object.entries(room.memberProfiles ?? {}).filter(([id]) => members.includes(id)));
         room.status = 'watting';
         room.readyPlayerIds = [];
         room.returnedIds = [];
