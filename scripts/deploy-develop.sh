@@ -16,11 +16,27 @@ case "$repository" in
 esac
 root="$HOME/perabel-develop"
 export PERABEL_DEVELOP_ENV_FILE="$HOME/.config/perabel/develop.env"
-[[ -r "$PERABEL_DEVELOP_ENV_FILE" ]] || { echo "Provision ~/.config/perabel/develop.env (not production .env) first." >&2; exit 1; }
 [[ ! -L "$root" && ! -L "$PERABEL_DEVELOP_ENV_FILE" ]] || { echo "Symlinks are not allowed." >&2; exit 1; }
 mkdir -p "$root"
 exec 9>"$HOME/.perabel-deploy.lock"
 flock -w 900 9
+# First deployment: create development-only secrets. An existing file is never changed.
+if [[ ! -e "$PERABEL_DEVELOP_ENV_FILE" ]]; then
+  random() { od -An -tx1 -N32 /dev/urandom | tr -d ' \n'; }
+  mkdir -p "${PERABEL_DEVELOP_ENV_FILE%/*}"
+  (
+    umask 077
+    new_env=$(mktemp "$PERABEL_DEVELOP_ENV_FILE.XXXXXX")
+    printf '%s\n' "NATS_TOKEN=$(random)" "ACCESS_JWT_SECRET=$(random)" "REFRESH_JWT_SECRET=$(random)" \
+      'GOOGLE_CLIENT_ID=' 'GOOGLE_CLIENT_SECRET=' 'ADMIN_USER_IDS=' > "$new_env"
+    mv "$new_env" "$PERABEL_DEVELOP_ENV_FILE"
+  )
+  echo "Created ~/.config/perabel/develop.env with random secrets."
+fi
+[[ -r "$PERABEL_DEVELOP_ENV_FILE" ]] || { echo "Cannot read ~/.config/perabel/develop.env." >&2; exit 1; }
+if ! grep -Eq '^GOOGLE_CLIENT_ID=.+' "$PERABEL_DEVELOP_ENV_FILE"; then
+  echo "::warning::Google login is off on develop: set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in ~/.config/perabel/develop.env."
+fi
 export GIT_TERMINAL_PROMPT=0
 repo_for() {
   case "$1" in
