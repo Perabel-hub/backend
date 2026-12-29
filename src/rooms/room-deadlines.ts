@@ -1,4 +1,4 @@
-import { activeGame } from './game-snapshot.js';
+import { activeGame, duelGame } from './game-snapshot.js';
 import type { GameRoom } from './room.types.js';
 import type { RoomsService } from './rooms.service.js';
 
@@ -22,7 +22,7 @@ export class RoomDeadlines {
         this.cancel(code);
         if (this.stopped || Object.keys(room.disconnected ?? {}).length) return;
         const game = activeGame(room);
-        const endsAt = game?.drawClock?.expiresAt ?? game?.endsAt;
+        const endsAt = duelGame(room)?.drawClock?.expiresAt ?? room.tableGame?.wakeAt ?? game?.endsAt;
         if (!endsAt || room.status !== 'playing' || (game?.phase !== 'playing' && game?.phase !== 'setup')) return;
         const timer = setTimeout(() => void this.advance(room), Math.max(1, endsAt - Date.now()));
         timer.unref();

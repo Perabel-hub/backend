@@ -53,6 +53,22 @@ jobs:
             branch: master
           - game: othello
             branch: master
+          - game: yacht
+            branch: master
+          - game: skullking
+            branch: master
+          - game: tichu
+            branch: master
+          - game: mahjong
+            branch: master
+          - game: yutnori
+            branch: master
+          - game: mighty
+            branch: master
+          - game: dixit
+            branch: master
+          - game: quoridor
+            branch: master
     steps:
       - uses: actions/checkout@v4
         with:

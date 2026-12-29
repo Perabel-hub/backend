@@ -22,7 +22,7 @@ printf '\n'
 
 ## 자동 동기화
 
-backend의 Synchronize game-core dependencies Actions는 backend master push, game-core master CI 완료 이벤트, 매시간 23분 또는 수동 실행으로 작동한다. 대상은 중앙 스택의 go, gomoku, chess, janggi, othello이며 모두 master 브랜치다. poker 서버는 독립적으로 관리하며 필요 시 game-core에서 npm run sync -- poker를 실행한다.
+backend의 Synchronize game-core dependencies Actions는 backend master push, game-core master CI 완료 이벤트, 매시간 23분 또는 수동 실행으로 작동한다. 대상은 중앙 스택의 go, gomoku, chess, janggi, othello, yacht, skullking, tichu, mahjong, yutnori, mighty, dixit, quoridor이며 모두 master 브랜치다. poker 서버는 독립적으로 관리하며 필요 시 game-core에서 npm run sync -- poker를 실행한다.
 
 기존 GAME_CORE_SYNC_TOKEN은 backend와 game-core의 Actions에 등록하고 동기화 대상 저장소에 필요한 Contents: Read and write 권한을 부여한다. backend의 의존성 설치에서는 GAME_CORE_READ_TOKEN이 있으면 우선 사용하고 없으면 기존 동기화 토큰을 사용한다.
 

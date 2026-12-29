@@ -170,6 +170,7 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
         name: string;
         maxPlayers: number;
         gameType?: unknown;
+        gameOptions?: unknown;
         password?: unknown;
         boardSize?: unknown;
         goHandicap?: unknown;
@@ -205,6 +206,7 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
         try {
             const room = this.roomsService.create(name, client.id, maxPlayers, data?.gameType, {
                 password: data?.password,
+                gameOptions: data?.gameOptions,
                 boardSize: data?.boardSize,
                 goHandicap: data?.goHandicap,
                 goKomi: data?.goKomi,
@@ -485,6 +487,16 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
     @SubscribeMessage('board:resign')
     boardResign(@ConnectedSocket() client: Socket, @MessageBody() data: unknown) {
         return this.gameAction(client, 'boardResign', data);
+    }
+
+    @SubscribeMessage('table:action')
+    tableAction(@ConnectedSocket() client: Socket, @MessageBody() data: unknown) {
+        return this.gameAction(client, 'tableAction', data);
+    }
+
+    @SubscribeMessage('table:resign')
+    tableResign(@ConnectedSocket() client: Socket, @MessageBody() data: { id?: unknown }) {
+        return this.action(client, code => this.roomsService.resignTable(code, client.id, data?.id));
     }
 
     @SubscribeMessage('room:chat')

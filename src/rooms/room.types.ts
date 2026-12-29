@@ -1,5 +1,7 @@
 import type { GomokuState } from '../games/gomoku/gomoku.types.js';
 import type { GameType } from '../games/catalog.js';
+import type { GameOptions } from '../games/game-options.js';
+import type { TableState } from '../games/table/table.types.js';
 import type { BoardState } from '../games/board/board.types.js';
 export interface GameRoom {
     id: string;
@@ -24,10 +26,11 @@ export interface GameRoom {
     readyPlayerIds: string[];
     gameType: GameType;
     boardGame?: BoardState | null;
-    gomokuSeats?: [
-        string | null,
-        string | null
-    ];
+    tableGame?: TableState | null;
+    /** Settings of the selected game; see game-options.ts. */
+    gameOptions?: GameOptions;
+    /** Players by seat, for every game. The name is part of the public protocol. */
+    gomokuSeats?: (string | null)[];
     gomoku?: GomokuState | null;
     returnedIds?: string[];
     gomokuTurnSeconds?: number;

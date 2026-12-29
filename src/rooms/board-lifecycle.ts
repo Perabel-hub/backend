@@ -69,6 +69,7 @@ export async function boardLifecycle(request: GameRequest, dispatch: (request: G
     const go = room.gameType === 'go';
     if (!go && !managedBoard(room)) return dispatch(request);
     const action = (request.data as { action?: unknown } | undefined)?.action;
+    if (action === 'undoRequest' && room.gameOptions?.undo === false) throw new Error('이 방은 무르기를 허용하지 않아요.');
     if (go && (request.operation !== 'boardMove' ||
         (!room.boardGame?.drawRequest && action !== 'drawRequest' && action !== 'drawAccept' && action !== 'drawReject')))
         return dispatch(request);
