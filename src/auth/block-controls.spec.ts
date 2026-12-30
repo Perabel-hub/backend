@@ -14,7 +14,10 @@ it("reads and writes only the session owner's settings", async () => {
   for (const invalid of [{ volume: 101 }, { das: 1 }, { keys: { ...keys, hold: "KeyR" } }, { keys: { ...keys, hold: "Space" } }, { extra: true }]) {
     await expect(auth.blockControls("session", "db1", { ...controls, ...invalid })).rejects.toThrow();
   }
+  await expect(auth.blockControls("session", "db1", { ...controls, keys: { ...keys, restart: "Space" } })).rejects.toThrow();
   expect(updateOne).not.toHaveBeenCalled();
+  const remapped = { ...controls, keys: { ...keys, restart: "KeyC", hold: "KeyR" } };
+  await expect(auth.blockControls("session", "db1", remapped)).resolves.toEqual({ controls: remapped });
   await auth.blockControls("session", "db1", controls);
   expect(updateOne).toHaveBeenCalledWith({ _id: "db1" }, { $set: { blockControls: controls } });
 });
