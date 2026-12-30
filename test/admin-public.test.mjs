@@ -5,6 +5,8 @@ import { createRequire } from 'node:module';
 import vm from 'node:vm';
 import { test } from 'node:test';
 import { RoomsGateway } from '../dist/rooms/rooms.gateway.js';
+import * as catalog from '../dist/games/catalog.js';
+import * as snapshot from '../dist/rooms/game-snapshot.js';
 const ts = createRequire(import.meta.url)('typescript');
 const decorator = () => () => {};
 function load(file, deps) {
@@ -62,6 +64,7 @@ test('admin overview uses both guards and never returns room chat, cards, passwo
     '../auth/auth.guard.js': { AccessTokenGuard }, '../auth/admin.guard.js': guards,
     '../auth/auth.service.js': { AuthService: class {} }, '../messaging/game-transport.js': { GameTransport: class {} },
     './rooms.gateway.js': { RoomsGateway: class {} }, './rooms.service.js': { RoomsService: class {} },
+    '../games/catalog.js': catalog, './game-snapshot.js': snapshot,
   });
   assert.equal(applied[0], AccessTokenGuard); assert.equal(applied[1], guards.AdminGuard);
   const room = { roomCode: 'ABC123', name: '한 판', gameType: 'go', status: 'playing', players: ['p'], spectatorIds: ['s'], maxPlayer: 7, hasPassword: true, chat: ['private-chat'], password: 'private-password', boardGame: { phase: 'playing', positions: ['private-board'] } };

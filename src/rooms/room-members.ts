@@ -1,5 +1,5 @@
 import type { GameRoom } from './room.types.js';
-import { syncGomokuSeats } from '../games/gomoku/gomoku-seats.js';
+import { capacity, syncSeats } from './room-seats.js';
 import { nextSnowflakeId } from '../ids/snowflake.js';
 
 export function assertConnected(room: GameRoom) {
@@ -72,9 +72,8 @@ export function members(room: GameRoom) {
     return [...room.players, ...room.spectatorIds];
 }
 
-export function capacity(room: GameRoom) {
-    return Math.min(2, room.maxPlayer);
-}
+const isSeat = (room: GameRoom, seat: unknown): seat is number =>
+    Number.isInteger(seat) && Number(seat) >= 1 && Number(seat) <= capacity(room);
 
 export function changeRole(room: GameRoom, actor: string, role: unknown, target: unknown = actor, seat?: unknown) {
     if (typeof target !== 'string' ||
@@ -87,9 +86,9 @@ export function changeRole(room: GameRoom, actor: string, role: unknown, target:
     if (role !== 'player' && role !== 'spectator')
         throw new Error('잘못된 역할이에요.');
     if (seat !== undefined) {
-        if (role !== 'player' || (seat !== 1 && seat !== 2) || room.players.includes(playerId))
+        if (role !== 'player' || !isSeat(room, seat) || room.players.includes(playerId))
             throw new Error('참가할 빈자리를 선택해 주세요.');
-        syncGomokuSeats(room);
+        syncSeats(room);
         if (room.gomokuSeats![seat - 1])
             throw new Error('이미 다른 참가자가 선택한 자리예요.');
     }
@@ -98,14 +97,14 @@ export function changeRole(room: GameRoom, actor: string, role: unknown, target:
             throw new Error('참가 자리가 가득 찼어요.');
         room.spectatorIds = room.spectatorIds.filter((id) => id !== playerId);
         room.players.push(playerId);
-        if (seat === 1 || seat === 2) room.gomokuSeats![seat - 1] = playerId;
+        if (isSeat(room, seat)) room.gomokuSeats![seat - 1] = playerId;
     }
     else if (role === 'spectator' && room.players.includes(playerId)) {
         room.players = room.players.filter((id) => id !== playerId);
         room.spectatorIds.push(playerId);
     }
     room.readyPlayerIds = room.readyPlayerIds.filter((id) => room.players.includes(id));
-    syncGomokuSeats(room);
+    syncSeats(room);
     return room;
 }
 
@@ -113,17 +112,17 @@ export function changeSeat(room: GameRoom, actor: string, seat: unknown, target:
     if (room.status !== 'watting')
         throw new Error('대기방에서만 자리를 바꿀 수 있어요.');
     assertConnected(room);
-    if (seat !== 1 && seat !== 2)
-        throw new Error('1번 또는 2번 자리를 선택해 주세요.');
+    if (!isSeat(room, seat))
+        throw new Error('바꿀 자리를 선택해 주세요.');
     if (typeof target !== 'string' ||
         !room.players.includes(target) ||
         (target !== actor && room.hostId !== actor))
         throw new Error('자신의 자리 또는 방장이 참가자 자리를 변경할 수 있어요.');
-    syncGomokuSeats(room);
-    if (room.players.length === 2 && room.hostId !== actor)
-        throw new Error('두 자리가 차면 방장만 자리를 교환할 수 있어요.');
+    syncSeats(room);
     const seats = room.gomokuSeats!;
     const from = seats.indexOf(target), to = seat - 1;
+    if (from !== to && seats[to] && room.hostId !== actor)
+        throw new Error('다른 참가자와 자리를 맞바꾸는 일은 방장만 할 수 있어요.');
     if (from !== to) {
         [seats[from], seats[to]] = [seats[to], seats[from]];
         room.players = seats.filter((id): id is string => id !== null);

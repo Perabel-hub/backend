@@ -1,7 +1,11 @@
+import { minPlayers } from '../games/catalog.js';
+import { readGameOptions } from '../games/game-options.js';
+import { syncSeats } from './room-seats.js';
 import type { GameRoom } from './room.types.js';
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 
 export type InitialSettings = {
+    gameOptions?: unknown;
     password?: unknown;
     boardSize?: unknown;
     goHandicap?: unknown;
@@ -63,10 +67,12 @@ export class RoomSettings {
             throw new Error('3·3 금수 설정을 확인해 주세요.');
         const allowUndo = this.checkAllowUndo(settings.gomokuAllowUndo ?? false);
         const go = this.goSettings(settings);
+        const gameOptions = readGameOptions(gameType, settings.gameOptions ?? {});
         if (password)
             this.passwords.set(roomCode, password);
         return {
             ...go,
+            gameOptions,
             boardTurnSeconds: this.checkTurnSeconds(settings.boardTurnSeconds ?? 60),
             gomokuAllowUndo: allowUndo,
             gomokuForbidDoubleThree: forbidDoubleThree,
@@ -79,6 +85,7 @@ export class RoomSettings {
     configure(room: GameRoom, actor: string, value: unknown) {
         const { roomCode } = room;
         const settings = value as {
+            gameOptions?: unknown;
             name?: unknown;
             maxPlayers?: unknown;
             password?: unknown;
@@ -101,6 +108,9 @@ export class RoomSettings {
             Number(settings.maxPlayers) < 2 ||
             Number(settings.maxPlayers) > 16)
             throw new Error('방 이름 1~20자, 정원 2~16명으로 설정해 주세요.');
+        if (Number(settings.maxPlayers) < minPlayers(room.gameType))
+            throw new Error(`이 게임은 정원이 ${minPlayers(room.gameType)}명 이상이어야 해요.`);
+        const gameOptions = readGameOptions(room.gameType, settings.gameOptions ?? {}, room.gameOptions);
         const password = settings.password === undefined
             ? undefined
             : this.password(settings.password);
@@ -120,7 +130,7 @@ export class RoomSettings {
         const go = this.goSettings(settings, room);
         if (room.gameType === 'go' && settings.boardSize !== undefined && size === 15) throw new Error('바둑판은 9, 13, 19줄만 지원해요.');
         const boardTurnSeconds = this.checkTurnSeconds(settings.boardTurnSeconds === undefined ? room.boardTurnSeconds ?? 60 : settings.boardTurnSeconds);
-        Object.assign(room, go, { boardTurnSeconds });
+        Object.assign(room, go, { boardTurnSeconds, gameOptions });
         if (password !== undefined) {
             if (password)
                 this.passwords.set(roomCode, password);
@@ -134,6 +144,8 @@ export class RoomSettings {
         room.boardSize = size;
         room.name = settings.name.trim();
         room.maxPlayer = Number(settings.maxPlayers);
+        syncSeats(room);
+        room.readyPlayerIds = room.readyPlayerIds.filter(id => room.players.includes(id));
         return room;
     }
 

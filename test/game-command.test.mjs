@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { LocalRoomsService as RoomsService } from '../dist/testing/local-rooms.service.js';
 import { activeGame } from '../dist/rooms/game-snapshot.js';
-import { GAME_TYPES } from '../dist/games/catalog.js';
+import { BOARD_GAMES } from '../dist/games/catalog.js';
+
+const DUELS = ['gomoku', ...BOARD_GAMES];
 
 function setup(type = 'othello') {
   const worker = new RoomsService();
@@ -14,7 +16,7 @@ function setup(type = 'othello') {
   return { service, room, transport, start };
 }
 
-for (const type of GAME_TYPES) {
+for (const type of DUELS) {
   test(type + ' starts and only the host can reset after completion', async () => {
     const { service, room, start } = setup(type);
     await start();
@@ -82,7 +84,7 @@ test('worker failures and mismatched replies leave the room intact and unlock re
 test('retired game is rejected and duel seat order is passed to workers', async () => {
   const service = new RoomsService();
   assert.throws(() => service.create('retired', 'a', 8, 'poker'));
-  for (const type of GAME_TYPES) {
+  for (const type of DUELS) {
     const { service, room, start } = setup(type);
     service.changeSeat(room.roomCode, 'a', 2);
     assert.deepEqual(room.players, ['b', 'a']);

@@ -1,5 +1,6 @@
 import type { BoardState } from '../games/board/board.types.js';
 import type { GomokuState } from '../games/gomoku/gomoku.types.js';
+import { giveUpSeat } from '../games/table/table.js';
 import type { GameRoom } from './room.types.js';
 
 // Results decided by room membership or the clock. Game workers decide every other result.
@@ -34,9 +35,10 @@ export function expireTurn(room: GameRoom) {
     return room;
 }
 
-/** A player who leaves an unfinished match loses it. */
+/** A player who leaves an unfinished match loses it; at a larger table the others play on. */
 export function forfeit(room: GameRoom, id: string) {
-    const { gomoku, boardGame } = room;
+    const { gomoku, boardGame, tableGame } = room;
+    if (tableGame) giveUpSeat(tableGame, id);
     if (gomoku?.phase === 'playing' && gomoku.players.includes(id))
         finishGomoku(gomoku, opponent(gomoku.players, id), '상대 퇴장으로 기권승');
     if (boardGame && boardGame.phase !== 'finished' && boardGame.players.includes(id))

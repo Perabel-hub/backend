@@ -10,6 +10,18 @@
 | `chess-server` | 체스 합법 이동·체크·체크메이트·무승부 | `boardMove`, `boardResign` |
 | `janggi-server` | 장기 이동·장군·궁성·빅장 | `boardMove`, `boardResign` |
 | `othello-server` | 오델로 뒤집기·자동 패스·승패 | `boardMove`, `boardResign` |
+| `yacht-server`, `skullking-server`, `tichu-server`, `mahjong-server`, `yutnori-server`, `mighty-server`, `dixit-server`, `quoridor-server` | 야추·스컬킹·티츄·마작·윷놀이·마이티·딕싯·쿼리도 규칙, 점수, 시간 초과와 나간 사람의 자동 진행 | `tableAction` |
+
+## 여러 명이 하는 게임
+
+위 여덟 게임은 game-core의 공통 틀(`createTableExecutor`)을 쓰고 상태를 `room.tableGame`에 둡니다. 중앙 서버는 규칙을 모른 채 다음만 처리합니다.
+
+- `view`는 모두에게, `hands[자리]`는 그 자리 사람에게만 보내고 `secret`은 누구에게도 보내지 않습니다.
+- 여러 명이 동시에 고르는 단계가 있어 `table:action` 요청은 거절하지 않고 차례로 워커에 보냅니다.
+- `wakeAt`이 되면 `advance`를 보냅니다. 시간 초과, 나간 사람의 차례, 라운드 사이의 진행이 여기에 해당합니다.
+- 나가거나 `table:resign`으로 기권하면 워커가 그 자리를 대신 진행합니다. 한 편만 남으면 바로 끝납니다.
+
+방 설정은 게임마다 `room.gameOptions`에 두며 값의 목록과 기본값은 `src/games/game-options.ts`에 있습니다. 워커는 시작할 때 규칙 설정을 다시 확인하므로 값을 바꾸면 해당 게임 서버의 `options`도 함께 수정합니다.
 
 각 게임은 자체 `package.json`, lockfile, TypeScript 설정, `src/main.ts`, 테스트, Dockerfile, Compose, CI를 가집니다. 다른 프로젝트의 소스나 `node_modules`를 참조하지 않습니다. 체스는 킹을 실제로 포획할 때 승리합니다. 중앙 backend의 `src/testing/engines/`에 있는 게임 엔진은 테스트에서만 사용하며 운영 빌드에 포함하지 않습니다. 게임 규칙을 바꿀 때는 워커와 함께 수정합니다.
 
@@ -17,7 +29,7 @@
 
 ## 전체 실행
 
-배포 컴퓨터에서도 다음 프로젝트를 형제 디렉터리로 준비합니다: `backend`, `gomoku-server`, `go-server`, `chess-server`, `janggi-server`, `othello-server`.
+배포 컴퓨터에서도 다음 프로젝트를 형제 디렉터리로 준비합니다: `backend`, `gomoku-server`, `go-server`, `chess-server`, `janggi-server`, `othello-server`, `yacht-server`, `skullking-server`, `tichu-server`, `mahjong-server`, `yutnori-server`, `mighty-server`, `dixit-server`, `quoridor-server`.
 
 1. `backend/.env.example`을 `.env`로 복사하고 MongoDB·JWT·Google 설정을 입력합니다.
 2. `NATS_TOKEN`에 충분히 긴 임의 문자열을 설정합니다. JWT 비밀키와 다른 값을 사용합니다.
@@ -114,7 +126,7 @@ npm run test:nats
 
 각 게임 저장소의 `master` 브랜치에 push하면 기존 CI 성공 후 해당 게임 서비스만 자동 갱신합니다. backend와 frontend는 각 저장소의 검사가 성공한 `master` 커밋을 배포합니다.
 
-각 게임 저장소의 Actions Secrets에 `GCP_HOST`, `GCP_USER`, `GCP_SSH_KEY`를 설정합니다. 조직 Secrets를 공유한다면 여섯 저장소 모두에 접근을 허용합니다. 모든 배포는 같은 VM 로그인 계정을 사용합니다.
+각 게임 저장소의 Actions Secrets에 `GCP_HOST`, `GCP_USER`, `GCP_SSH_KEY`를 설정합니다. 조직 Secrets를 공유한다면 backend와 모든 게임 저장소에 접근을 허용합니다. 모든 배포는 같은 VM 로그인 계정을 사용합니다.
 
 | GitHub 저장소 | VM checkout 경로 | 중앙 Compose 서비스 |
 | --- | --- | --- |
@@ -123,12 +135,20 @@ npm run test:nats
 | `perabel-chess` | `~/chess-server` | `chess-server` |
 | `perabel-janggi` | `~/janggi-server` | `janggi-server` |
 | `perabel-othello` | `~/othello-server` | `othello-server` |
+| `perabel-yacht` | `~/yacht-server` | `yacht-server` |
+| `perabel-skullking` | `~/skullking-server` | `skullking-server` |
+| `perabel-tichu` | `~/tichu-server` | `tichu-server` |
+| `perabel-mahjong` | `~/mahjong-server` | `mahjong-server` |
+| `perabel-yutnori` | `~/yutnori-server` | `yutnori-server` |
+| `perabel-mighty` | `~/mighty-server` | `mighty-server` |
+| `perabel-dixit` | `~/dixit-server` | `dixit-server` |
+| `perabel-quoridor` | `~/quoridor-server` | `quoridor-server` |
 
 VM에는 최신 Docker Compose v2(`--wait` 지원), Git, `flock`이 필요합니다. `~/backend/.env`를 준비하고 중앙 NATS를 먼저 실행합니다. 비공개 저장소는 아래처럼 VM에서 접근 권한을 설정해 최초 clone합니다. 공개 저장소는 게임의 첫 자동 배포 때 clone할 수 있습니다.
 
 ```bash
 # GCP VM의 Bash에서 실행합니다. GitHub 저장소를 읽을 권한이 필요합니다.
-for game in gomoku go chess janggi othello; do
+for game in gomoku go chess janggi othello yacht skullking tichu mahjong yutnori mighty dixit quoridor; do
   git clone "git@github.com:Perabel-hub/perabel-${game}.git" "${HOME}/${game}-server"
 done
 cd ~/backend
