@@ -65,6 +65,23 @@ describe('private rooms and board sizes', () => {
         expect(r.gomoku!.winnerId).toBe('a');
         expect(r.gomoku!.winningCells).toContain(size * size - 1);
     });
+    it('starts gomoku on 15 lines after the room has played go', () => {
+        const s = new RoomsService(), room = s.create('switch', 'a', 2, 'go');
+        expect(room.boardSize).toBe(19);
+        s.selectGame(room.roomCode, 'a', 'gomoku');
+        expect(room.boardSize).toBe(15);
+        s.join(room.roomCode, 'b');
+        s.start(room.roomCode, 'a');
+        expect(room.gomoku!.size).toBe(15);
+        expect(room.gomoku!.board).toHaveLength(225);
+    });
+    it('keeps the chosen size when the same game is selected again', () => {
+        const s = new RoomsService(), room = s.create('same', 'a', 2, 'gomoku', { boardSize: 19 });
+        s.selectGame(room.roomCode, 'a', 'gomoku');
+        expect(room.boardSize).toBe(19);
+        s.selectGame(room.roomCode, 'a', 'go');
+        expect(room.boardSize).toBe(19);
+    });
     it('rejects invalid settings without partially changing existing settings', () => {
         const s = new RoomsService(), r = s.create('original', 'host', 4);
         expect(() => s.configureRoom(r.roomCode, 'host', {

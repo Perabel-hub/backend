@@ -17,6 +17,8 @@ export type InitialSettings = {
     gomokuForbidDoubleThree?: unknown;
 };
 
+export const defaultBoardSize = (gameType: GameRoom['gameType']) => gameType === 'go' ? 19 : 15;
+
 export class RoomSettings {
     private readonly passwords = new Map<string, {
         salt: string;
@@ -59,7 +61,7 @@ export class RoomSettings {
 
     initialize(roomCode: string, gameType: GameRoom['gameType'], settings: InitialSettings) {
         const password = this.password(settings.password ?? '');
-        const boardSize = this.checkSize(settings.boardSize ?? (gameType === 'go' ? 19 : 15));
+        const boardSize = this.checkSize(settings.boardSize ?? defaultBoardSize(gameType));
         if (gameType === 'go' && boardSize === 15) throw new Error('바둑판은 9, 13, 19줄만 지원해요.');
         const turnSeconds = this.checkTurnSeconds(settings.gomokuTurnSeconds ?? 60);
         const forbidDoubleThree = settings.gomokuForbidDoubleThree === undefined ? true : settings.gomokuForbidDoubleThree;

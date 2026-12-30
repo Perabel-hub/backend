@@ -1,5 +1,5 @@
 import { boardView, boardLifecycle } from './board-lifecycle.js';
-import { RoomSettings, type InitialSettings } from './room-settings.js';
+import { defaultBoardSize, RoomSettings, type InitialSettings } from './room-settings.js';
 import { withDrawClock } from './draw-clock.js';
 import { RoomRecovery } from './room-recovery.js';
 import * as roster from './room-members.js';
@@ -357,6 +357,8 @@ export class RoomsService {
         if (room.gameType !== gameType) {
             room.gameType = gameType;
             room.gameOptions = readGameOptions(gameType);
+            // The size of a go board must not carry over to gomoku.
+            room.boardSize = defaultBoardSize(gameType);
             room.maxPlayer = Math.max(room.maxPlayer, minPlayers(gameType));
             delete room.gomokuSeats;
             room.readyPlayerIds = [];
