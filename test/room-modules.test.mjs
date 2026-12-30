@@ -161,6 +161,68 @@ test('draw requests freeze the active turn, resume on rejection or expiry and wo
   }
 });
 
+test('a match starts for everybody once all tables are loaded, or when the time to wait is up', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
+  const localWorker = new RoomsService();
+  const service = new RoomsService({ request: async request => localWorker.executeSnapshot(request) });
+  const open = async (type, data) => {
+    const room = service.create('load ' + type, 'a', 4, type);
+    service.join(room.roomCode, 'b');
+    await service.gameCommand(room.roomCode, 'a', 'start', data);
+    return { room, code: room.roomCode, game: () => room.gomoku ?? room.boardGame };
+  };
+  const old = await open('gomoku');
+  assert.equal(old.room.loading, undefined);
+  assert.equal(old.game().pausedAt ?? null, null);
+
+  for (const type of ['gomoku', 'chess', 'janggi', 'go', 'othello']) {
+    const { room, code, game } = await open(type, { together: true });
+    const deadline = game().endsAt;
+    assert.deepEqual(room.loading.playerIds, ['a', 'b']);
+    assert.equal(game().pausedAt, Date.now());
+    const move = type === 'gomoku' ? ['gomokuMove', { id: game().id, x: 7, y: 7, moveNumber: 0 }] : ['boardMove', { id: game().id, moveNumber: 0, to: 60 }];
+    await assert.rejects(service.gameCommand(code, 'a', ...move), /준비되기를 기다리고/);
+    service.loaded(code, 'a', 'another game');
+    service.loaded(code, 'a', game().id);
+    service.loaded(code, 'a', game().id);
+    assert.deepEqual(room.loading.playerIds, ['b']);
+    t.mock.timers.tick(3000);
+    // Someone who drops out while loading is waited for like in any match.
+    service.suspend(code, 'b');
+    service.loaded(code, 'a', game().id);
+    service.resume(code, 'b', 'new-b');
+    assert.deepEqual(room.loading.playerIds, ['new-b']);
+    assert.notEqual(game().pausedAt, null);
+    service.loaded(code, 'new-b', game().id);
+    assert.equal(room.loading, undefined);
+    assert.equal(game().pausedAt, null);
+    assert.equal(game().pausedDurationMs, 3000);
+    if (deadline) assert.equal(game().endsAt, deadline + 3000);
+  }
+
+  const slow = await open('gomoku', { together: true }), sent = [];
+  const deadlines = new RoomDeadlines(service, room => sent.push(room.loading), () => {});
+  deadlines.schedule(slow.room);
+  t.mock.timers.tick(19_999);
+  assert.ok(slow.room.loading);
+  t.mock.timers.tick(1);
+  assert.equal(slow.room.loading, undefined);
+  assert.deepEqual(sent, [undefined]);
+  deadlines.destroy();
+
+  // Leaving ends the match and the wait; stopping it leaves nothing behind for the next one.
+  const left = await open('gomoku', { together: true });
+  service.leave(left.code, 'b');
+  assert.equal(left.game().phase, 'finished');
+  assert.equal(left.room.loading, undefined);
+  const stopped = await open('gomoku', { together: true });
+  service.reset(stopped.code, 'a', true);
+  assert.equal(stopped.room.loading, undefined);
+  t.mock.timers.tick(5000);
+  await service.gameCommand(stopped.code, 'a', 'start', { together: true });
+  assert.equal(stopped.game().pausedAt, Date.now());
+});
+
 test('Go players can agree to stop and count without passing, and play on when they disagree', async () => {
   const localWorker = new RoomsService();
   const service = new RoomsService({ request: async request => localWorker.executeSnapshot(request) });

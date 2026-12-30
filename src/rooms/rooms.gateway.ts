@@ -589,8 +589,13 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
     }
 
     @SubscribeMessage('game:start')
-    start(@ConnectedSocket() client: Socket) {
-        return this.gameAction(client, 'start');
+    start(@ConnectedSocket() client: Socket, @MessageBody() data?: { together?: unknown }) {
+        return this.gameAction(client, 'start', { together: data?.together === true });
+    }
+
+    @SubscribeMessage('game:loaded')
+    loaded(@ConnectedSocket() client: Socket, @MessageBody() data: { id?: unknown }) {
+        return this.action(client, code => this.roomsService.loaded(code, client.id, data?.id));
     }
 
     @SubscribeMessage('game:stop')

@@ -3,16 +3,18 @@ import type { GameRoom } from './room.types.js';
 export class RoomRecovery {
     private readonly pausedAt = new WeakMap<GameRoom, number>();
 
+    /** Stops every clock of the match. It runs on once nobody is away or still loading. */
+    pause(room: GameRoom) {
+        if (room.status !== 'playing' || this.pausedAt.has(room)) return;
+        const pausedAt = Date.now();
+        this.pausedAt.set(room, pausedAt);
+        if (room.boardGame && room.boardGame.phase !== 'finished') room.boardGame.pausedAt = pausedAt;
+        if (room.gomoku?.phase === 'playing') room.gomoku.pausedAt = pausedAt;
+        if (room.tableGame?.phase === 'playing') room.tableGame.pausedAt = pausedAt;
+    }
+
     suspend(room: GameRoom, id: string, deadline: number) {
-        if (room.status === 'playing' &&
-            !Object.keys(room.disconnected ?? {}).length) {
-            const pausedAt = Date.now();
-            this.pausedAt.set(room, pausedAt);
-            if (room.boardGame && room.boardGame.phase !== 'finished') room.boardGame.pausedAt = pausedAt;
-            if (room.gomoku?.phase === 'playing')
-                room.gomoku.pausedAt = pausedAt;
-            if (room.tableGame?.phase === 'playing') room.tableGame.pausedAt = pausedAt;
-        }
+        this.pause(room);
         room.disconnected ??= {};
         room.disconnected[id] = deadline;
         return room;
@@ -49,6 +51,7 @@ export class RoomRecovery {
         room.memberProfiles = replace(room.memberProfiles ?? {}) as GameRoom['memberProfiles'];
         room.gomokuSeats = replace(room.gomokuSeats) as GameRoom['gomokuSeats'];
         room.disconnected = replace(room.disconnected) as Record<string, number>;
+        room.loading = replace(room.loading) as GameRoom['loading'];
         room.gomoku = replace(room.gomoku) as GameRoom['gomoku'];
         room.boardGame = replace(room.boardGame) as GameRoom['boardGame'];
         room.tableGame = replace(room.tableGame) as GameRoom['tableGame'];
@@ -57,7 +60,7 @@ export class RoomRecovery {
         return room;
     }
     unpause(room: GameRoom) {
-        if (Object.keys(room.disconnected ?? {}).length)
+        if (room.loading || Object.keys(room.disconnected ?? {}).length)
             return;
         const since = this.pausedAt.get(room);
         const drawClock = (room.gomoku ?? room.boardGame)?.drawClock;
