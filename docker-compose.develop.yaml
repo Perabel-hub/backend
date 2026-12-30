@@ -43,6 +43,8 @@ services:
       GCS_PROFILE_BUCKET: perabel-develop-profile-images
       PROFILE_IMAGE_BASE_URL: https://develop.perabel.net
       SNOWFLAKE_WORKER_ID: '1'
+      # Administrators may fill rooms with test bots here. Production leaves this out.
+      TEST_BOTS: 'true'
     ports: ['127.0.0.1:3101:3001']
     depends_on:
       mongo:

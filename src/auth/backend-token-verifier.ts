@@ -11,6 +11,7 @@ export type BackendIdentity = {
 export class BackendTokenVerifier {
     constructor(private readonly auth: AuthService) { }
     profile(userId: string) { return this.auth.me(userId); }
+    mayUseTestBots(userId: string) { return this.auth.mayUseTestBots(userId); }
     private readonly cache = new Map<string, {
         identity: BackendIdentity;
         until: number;
