@@ -539,6 +539,13 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
         return this.action(client, (code) => this.roomsService.changeSeat(code, client.id, data?.seat, data?.playerId ?? client.id), true);
     }
 
+    @SubscribeMessage('room:swap')
+    swap(@ConnectedSocket() client: Socket, @MessageBody() data: {
+        playerIds?: unknown;
+    }) {
+        return this.action(client, (code) => this.roomsService.swapMembers(code, client.id, data?.playerIds), true);
+    }
+
     @SubscribeMessage('room:host')
     transferHost(@ConnectedSocket() client: Socket, @MessageBody() data: {
         playerId?: unknown;
