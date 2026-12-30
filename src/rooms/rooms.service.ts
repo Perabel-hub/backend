@@ -73,15 +73,16 @@ export class RoomsService {
             throw new Error('방을 찾을 수 없습니다.');
         if (this.inFlight.has(code))
             throw new Error('이전 게임 요청을 처리 중이에요.');
-        if (operation === 'start') {
-            this.assertCanStart(room, actor);
-            // A match never waits for its spectators, so those who are away do not hold up the start either.
-            if (room.hostId === actor && room.status === 'watting') for (const id of room.spectatorIds.filter(id => room.disconnected?.[id])) this.leave(code, id);
-        }
+        if (operation === 'start') this.assertCanStart(room, actor);
         else roster.assertLoaded(room);
         // Chat and profile photos stay on the central server; omit them before cloning.
         const state = gameState(room);
         const snapshot = structuredClone({ ...state, chat: [], memberProfiles: {} });
+        // A match never waits for its spectators, so those who are away are left out of it.
+        // They lose their place only once the match has really started.
+        const away = operation === 'start' ? room.spectatorIds.filter(id => room.disconnected?.[id]) : [];
+        snapshot.spectatorIds = snapshot.spectatorIds.filter(id => !away.includes(id));
+        for (const id of away) delete snapshot.disconnected![id];
         if (operation === 'start' && room.gameOptions?.seating === 'random') shuffle(snapshot.players);
         const request: GameRequest = { version: 1, gameType: room.gameType, operation, room: snapshot, actor, data };
         const before = JSON.stringify(state);
@@ -99,6 +100,7 @@ export class RoomsService {
                 room.players = [...snapshot.players];
                 room.gomokuSeats = undefined;
                 syncSeats(room);
+                for (const id of away) this.leave(code, id);
                 // Clients from before this step never report, so the one who starts says that the others can.
                 if ((data as { together?: unknown } | undefined)?.together === true) {
                     room.loading = { playerIds: [...room.players], until: Date.now() + LOADING_MS };
