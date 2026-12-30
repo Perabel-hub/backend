@@ -161,6 +161,56 @@ test('draw requests freeze the active turn, resume on rejection or expiry and wo
   }
 });
 
+test('Go players can agree to stop and count without passing, and play on when they disagree', async () => {
+  const localWorker = new RoomsService();
+  const service = new RoomsService({ request: async request => localWorker.executeSnapshot(request) });
+  const open = async type => {
+    const room = service.create('count ' + type, 'a', 4, type, { goTurnSeconds: 60 });
+    service.join(room.roomCode, 'b');
+    await service.gameCommand(room.roomCode, 'a', 'start');
+    const game = () => room.boardGame;
+    const send = (actor, payload) => service.gameCommand(room.roomCode, actor, 'boardMove', { id: game().id, moveNumber: game().moves.length, ...payload });
+    return { game, send };
+  };
+  const { game, send } = await open('go');
+  await assert.rejects(send('a', { action: 'scoreRequest' }), /계가를 요청할 수 없어요/);
+  await send('a', { to: 60 });
+  await send('b', { to: 80 });
+  await send('b', { action: 'scoreRequest' });
+  assert.equal(game().drawRequest.kind, 'score');
+  assert.equal(game().endsAt, undefined);
+  await assert.rejects(send('b', { action: 'drawAccept', requestId: game().drawRequest.requestId }));
+  await assert.rejects(send('a', { to: 61 }));
+  await send('a', { action: 'drawReject', requestId: game().drawRequest.requestId });
+  assert.equal(game().phase, 'playing');
+  assert.equal(game().moves.length, 2);
+  await assert.rejects(send('b', { action: 'scoreRequest' }), /한 수를 더 둔 뒤/);
+  // After one pass only one more is needed.
+  await send('a', { pass: true });
+  await send('a', { action: 'scoreRequest' });
+  await send('b', { action: 'drawAccept', requestId: game().drawRequest.requestId });
+  assert.equal(game().phase, 'scoring');
+  assert.equal(game().moves.length, 4);
+  assert.equal(game().drawRequest, null);
+  assert.equal(game().drawClock, undefined);
+  assert.equal(game().score.length, 2);
+  await send('a', { action: 'resume' });
+  assert.equal(game().phase, 'playing');
+  assert.equal(game().turnId, 'a');
+  await send('a', { to: 100 });
+  await send('a', { action: 'scoreRequest' });
+  await send('b', { action: 'drawAccept', requestId: game().drawRequest.requestId });
+  assert.equal(game().phase, 'scoring');
+  await send('a', { action: 'approve' });
+  await send('b', { action: 'approve' });
+  assert.equal(game().phase, 'finished');
+  assert.match(game().result, /계가 완료/);
+
+  const chess = await open('chess');
+  await chess.send('a', chess.game().legalMoves[0]);
+  await assert.rejects(chess.send('b', { action: 'scoreRequest' }), /계가를 요청할 수 없어요/);
+});
+
 test('a database outage never ends a login, while a rejected token does', async t => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
   let failure;

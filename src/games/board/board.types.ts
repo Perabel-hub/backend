@@ -42,7 +42,8 @@ export interface BoardState {
     undoRequest?: { playerId: string; moveNumber: number; requestId?: string } | null;
     /** Players who must complete another turn before offering a draw again. */
     drawLocked?: string[];
-    drawRequest?: { playerId: string; moveNumber: number; requestId: string } | null;
+    /** An offer the opponent has to answer: a draw, or in Go to stop here and count the points. */
+    drawRequest?: { playerId: string; moveNumber: number; requestId: string; kind?: 'score' } | null;
     setupReady?: string[];
     boardUndoState?: Pick<BoardState, 'board' | 'moves' | 'legalMoves' | 'turnId' | 'passes' | 'captures' | 'check' | 'fen' | 'positions' | 'score'>;
     undoState?: { board: string[]; captures: [number, number]; passes: number; turnId: string; positions: string[] };
