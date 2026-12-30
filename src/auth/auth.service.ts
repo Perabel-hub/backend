@@ -1,3 +1,4 @@
+import { validBlockControls } from "./block-controls.js";
 import { BadRequestException, ConflictException, Injectable, UnauthorizedException, ServiceUnavailableException, type OnModuleInit } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { JwtService } from "@nestjs/jwt";
@@ -145,6 +146,16 @@ export class AuthService implements OnModuleInit {
     ]);
     return { registeredUsers, nicknames: Object.fromEntries(users.map(user => [accountId(user), user.nickname || '닉네임 미설정'])) };
   }
+  async blockControls(refreshToken: string, expectedUser: string, controls?: Record<string, unknown>) {
+    const { user } = await this.refreshSession(refreshToken);
+    if (accountId(user) !== expectedUser) throw new ConflictException("로그인 계정이 변경되었습니다.");
+    if (controls === undefined) return { controls: user.blockControls ?? null };
+    if (!validBlockControls(controls)) throw new BadRequestException("Invalid block controls");
+    const result = await this.users.updateOne({ _id: user._id }, { $set: { blockControls: controls } }).exec();
+    if (!result.matchedCount) throw new UnauthorizedException();
+    return { controls };
+  }
+
   async updateProfile(refreshToken: string, value: string, photo?: string, bio?: string) {
     const { user } = await this.refreshSession(refreshToken);
     const nickname = typeof value === "string" ? value.trim().normalize("NFC") : "";

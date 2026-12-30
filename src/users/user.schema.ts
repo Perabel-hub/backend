@@ -20,6 +20,9 @@ export class User {
   @Prop({ type: String, select: false })
   googleSubject?: string;
 
+  @Prop({ type: Object })
+  blockControls?: Record<string, unknown>;
+
   createdAt!: Date;
   updatedAt!: Date;
 }

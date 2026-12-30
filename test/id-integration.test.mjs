@@ -157,6 +157,7 @@ test('new accounts use public Snowflakes through profiles, sessions and JWT subj
   };
   const { AuthService } = load('../src/auth/auth.service.ts', {
     '../ids/snowflake.js': ids, './auth-token.js': tokenClaims,
+    './block-controls.js': load('../src/auth/block-controls.ts'),
     './admin.guard.js': { adminUserIds: () => [user.userId] },
     '@nestjs/mongoose': { InjectModel: decorator },
     '#src/users/user.schema.js': { User: class User {} },

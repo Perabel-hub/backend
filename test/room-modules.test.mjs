@@ -161,6 +161,118 @@ test('draw requests freeze the active turn, resume on rejection or expiry and wo
   }
 });
 
+test('a match starts for everybody once all tables are loaded, or when the time to wait is up', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
+  const localWorker = new RoomsService();
+  const service = new RoomsService({ request: async request => localWorker.executeSnapshot(request) });
+  const open = async (type, data) => {
+    const room = service.create('load ' + type, 'a', 4, type);
+    service.join(room.roomCode, 'b');
+    await service.gameCommand(room.roomCode, 'a', 'start', data);
+    return { room, code: room.roomCode, game: () => room.gomoku ?? room.boardGame };
+  };
+  const old = await open('gomoku');
+  assert.equal(old.room.loading, undefined);
+  assert.equal(old.game().pausedAt ?? null, null);
+
+  for (const type of ['gomoku', 'chess', 'janggi', 'go', 'othello']) {
+    const { room, code, game } = await open(type, { together: true });
+    const deadline = game().endsAt;
+    assert.deepEqual(room.loading.playerIds, ['a', 'b']);
+    assert.equal(game().pausedAt, Date.now());
+    const move = type === 'gomoku' ? ['gomokuMove', { id: game().id, x: 7, y: 7, moveNumber: 0 }] : ['boardMove', { id: game().id, moveNumber: 0, to: 60 }];
+    await assert.rejects(service.gameCommand(code, 'a', ...move), /준비되기를 기다리고/);
+    service.loaded(code, 'a', 'another game');
+    service.loaded(code, 'a', game().id);
+    service.loaded(code, 'a', game().id);
+    assert.deepEqual(room.loading.playerIds, ['b']);
+    t.mock.timers.tick(3000);
+    // Someone who drops out while loading is waited for like in any match.
+    service.suspend(code, 'b');
+    service.loaded(code, 'a', game().id);
+    service.resume(code, 'b', 'new-b');
+    assert.deepEqual(room.loading.playerIds, ['new-b']);
+    assert.notEqual(game().pausedAt, null);
+    service.loaded(code, 'new-b', game().id);
+    assert.equal(room.loading, undefined);
+    assert.equal(game().pausedAt, null);
+    assert.equal(game().pausedDurationMs, 3000);
+    if (deadline) assert.equal(game().endsAt, deadline + 3000);
+  }
+
+  const slow = await open('gomoku', { together: true }), sent = [];
+  const deadlines = new RoomDeadlines(service, room => sent.push(room.loading), () => {});
+  deadlines.schedule(slow.room);
+  t.mock.timers.tick(19_999);
+  assert.ok(slow.room.loading);
+  t.mock.timers.tick(1);
+  assert.equal(slow.room.loading, undefined);
+  assert.deepEqual(sent, [undefined]);
+  deadlines.destroy();
+
+  // Leaving ends the match and the wait; stopping it leaves nothing behind for the next one.
+  const left = await open('gomoku', { together: true });
+  service.leave(left.code, 'b');
+  assert.equal(left.game().phase, 'finished');
+  assert.equal(left.room.loading, undefined);
+  const stopped = await open('gomoku', { together: true });
+  service.reset(stopped.code, 'a', true);
+  assert.equal(stopped.room.loading, undefined);
+  t.mock.timers.tick(5000);
+  await service.gameCommand(stopped.code, 'a', 'start', { together: true });
+  assert.equal(stopped.game().pausedAt, Date.now());
+});
+
+test('Go players can agree to stop and count without passing, and play on when they disagree', async () => {
+  const localWorker = new RoomsService();
+  const service = new RoomsService({ request: async request => localWorker.executeSnapshot(request) });
+  const open = async type => {
+    const room = service.create('count ' + type, 'a', 4, type, { goTurnSeconds: 60 });
+    service.join(room.roomCode, 'b');
+    await service.gameCommand(room.roomCode, 'a', 'start');
+    const game = () => room.boardGame;
+    const send = (actor, payload) => service.gameCommand(room.roomCode, actor, 'boardMove', { id: game().id, moveNumber: game().moves.length, ...payload });
+    return { game, send };
+  };
+  const { game, send } = await open('go');
+  await assert.rejects(send('a', { action: 'scoreRequest' }), /계가를 요청할 수 없어요/);
+  await send('a', { to: 60 });
+  await send('b', { to: 80 });
+  await send('b', { action: 'scoreRequest' });
+  assert.equal(game().drawRequest.kind, 'score');
+  assert.equal(game().endsAt, undefined);
+  await assert.rejects(send('b', { action: 'drawAccept', requestId: game().drawRequest.requestId }));
+  await assert.rejects(send('a', { to: 61 }));
+  await send('a', { action: 'drawReject', requestId: game().drawRequest.requestId });
+  assert.equal(game().phase, 'playing');
+  assert.equal(game().moves.length, 2);
+  await assert.rejects(send('b', { action: 'scoreRequest' }), /한 수를 더 둔 뒤/);
+  // After one pass only one more is needed.
+  await send('a', { pass: true });
+  await send('a', { action: 'scoreRequest' });
+  await send('b', { action: 'drawAccept', requestId: game().drawRequest.requestId });
+  assert.equal(game().phase, 'scoring');
+  assert.equal(game().moves.length, 4);
+  assert.equal(game().drawRequest, null);
+  assert.equal(game().drawClock, undefined);
+  assert.equal(game().score.length, 2);
+  await send('a', { action: 'resume' });
+  assert.equal(game().phase, 'playing');
+  assert.equal(game().turnId, 'a');
+  await send('a', { to: 100 });
+  await send('a', { action: 'scoreRequest' });
+  await send('b', { action: 'drawAccept', requestId: game().drawRequest.requestId });
+  assert.equal(game().phase, 'scoring');
+  await send('a', { action: 'approve' });
+  await send('b', { action: 'approve' });
+  assert.equal(game().phase, 'finished');
+  assert.match(game().result, /계가 완료/);
+
+  const chess = await open('chess');
+  await chess.send('a', chess.game().legalMoves[0]);
+  await assert.rejects(chess.send('b', { action: 'scoreRequest' }), /계가를 요청할 수 없어요/);
+});
+
 test('a database outage never ends a login, while a rejected token does', async t => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
   let failure;

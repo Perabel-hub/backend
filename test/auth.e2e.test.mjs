@@ -66,6 +66,19 @@ test("Google 로그인과 MongoDB 토큰 관리 HTTP 통합 테스트", { timeou
   let auth;
   await t.test("닉네임은 MongoDB 계정에 저장되고 재로그인·세션 조회에서도 유지된다", async () => {
     const member = await login("nickname-member");
+    const settings = (controls, userId = member.user.id) => request("/auth/block-controls", {
+      body: { refreshToken: member.refreshToken, userId, controls },
+    });
+    const controls = {
+      keys: { left: "ArrowLeft", right: "ArrowRight", turn: "ArrowUp", counter: "KeyZ", flip: "KeyA", down: "ArrowDown", drop: "Space", hold: "KeyC" },
+      das: 140, arr: 20, speed: 25, volume: 45,
+    };
+    assert.equal((await settings()).data.controls, null);
+    assert.equal((await settings(controls, "another-account")).status, 409);
+    assert.equal((await settings({ ...controls, volume: 101 })).status, 400);
+    assert.equal((await settings(controls)).status, 200);
+    assert.deepEqual((await users.findOne({ userId: member.user.id }).lean()).blockControls, controls);
+    assert.deepEqual((await settings()).data.controls, controls);
     const save = nickname => request("/auth/profile", { body: { refreshToken: member.refreshToken, nickname } });
     const result = await save("  오목 친구  ");
     assert.equal(result.status, 200);

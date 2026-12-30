@@ -6,7 +6,7 @@ const drawResponseMs = 15_000;
 
 function offersDraw({ operation, data }: GameRequest) {
     const action = (data as { action?: unknown } | undefined)?.action;
-    return operation === 'gomokuDraw' ? action === 'request' : operation === 'boardMove' && action === 'drawRequest';
+    return operation === 'gomokuDraw' ? action === 'request' : operation === 'boardMove' && (action === 'drawRequest' || action === 'scoreRequest');
 }
 
 export async function withDrawClock(request: GameRequest, dispatch: (request: GameRequest) => Promise<GameRoom>) {
@@ -23,7 +23,7 @@ export async function withDrawClock(request: GameRequest, dispatch: (request: Ga
 
     // Each offer stops the turn clock, so it costs a turn before the same player may offer again.
     if (game?.phase === 'playing' && game.drawLocked?.includes(request.actor) && offersDraw(request))
-        throw new Error('한 수를 더 둔 뒤 무승부를 다시 요청할 수 있어요.');
+        throw new Error('한 수를 더 둔 뒤 다시 요청할 수 있어요.');
     const moveCount = game?.moves.length ?? 0;
     const updated = await dispatch(request);
     const next = duelGame(updated);

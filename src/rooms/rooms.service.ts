@@ -1,5 +1,5 @@
 import { boardView, boardLifecycle } from './board-lifecycle.js';
-import { RoomSettings, type InitialSettings } from './room-settings.js';
+import { defaultBoardSize, RoomSettings, type InitialSettings } from './room-settings.js';
 import { withDrawClock } from './draw-clock.js';
 import { RoomRecovery } from './room-recovery.js';
 import * as roster from './room-members.js';
@@ -15,6 +15,9 @@ import { isGameType, isTableGame, minPlayers, playerCounts } from '../games/cata
 import { GameTransport, type GameOperation, type GameRequest } from '../messaging/game-transport.js';
 import { randomInt } from 'node:crypto';
 import { nextSnowflakeId } from '../ids/snowflake.js';
+
+/** Nobody waits longer than this for a player whose table does not appear. */
+export const LOADING_MS = 20_000;
 
 function shuffle(items: string[]) {
     for (let i = items.length - 1; i > 0; i--) {
@@ -71,6 +74,7 @@ export class RoomsService {
         if (this.inFlight.has(code))
             throw new Error('이전 게임 요청을 처리 중이에요.');
         if (operation === 'start') this.assertCanStart(room, actor);
+        else roster.assertLoaded(room);
         // Chat and profile photos stay on the central server; omit them before cloning.
         const state = gameState(room);
         const snapshot = structuredClone({ ...state, chat: [], memberProfiles: {} });
@@ -91,12 +95,35 @@ export class RoomsService {
                 room.players = [...snapshot.players];
                 room.gomokuSeats = undefined;
                 syncSeats(room);
+                // Clients from before this step never report, so the one who starts says that the others can.
+                if ((data as { together?: unknown } | undefined)?.together === true) {
+                    room.loading = { playerIds: [...room.players], until: Date.now() + LOADING_MS };
+                    this.recovery.pause(room);
+                }
             }
             return room;
         }
         finally {
             this.inFlight.delete(code);
         }
+    }
+
+    /** The table of this player is on their screen. The match starts with the last one. */
+    loaded(code: string, actor: string, id: unknown) {
+        const room = this.member(code, actor);
+        if (room.loading && activeGame(room)?.id === id) this.stopWaitingFor(room, actor);
+        return room;
+    }
+
+    endLoading(room: GameRoom) {
+        delete room.loading;
+        this.recovery.unpause(room);
+    }
+
+    private stopWaitingFor(room: GameRoom, id: string) {
+        if (!room.loading) return;
+        room.loading.playerIds = room.loading.playerIds.filter(player => player !== id);
+        if (!room.loading.playerIds.length) this.endLoading(room);
     }
 
     private assertCanStart(room: GameRoom, actor: string) {
@@ -112,6 +139,7 @@ export class RoomsService {
             !game.players.includes(actor) || game.absent.includes(actor))
             throw new Error('현재 게임의 참가자만 기권할 수 있어요.');
         roster.assertConnected(room);
+        roster.assertLoaded(room);
         giveUpSeat(game, actor);
         return room;
     }
@@ -295,6 +323,7 @@ export class RoomsService {
         room.returnedIds = room.returnedIds?.filter((id) => id !== playerId);
         if (room.disconnected)
             delete room.disconnected[playerId];
+        this.stopWaitingFor(room, playerId);
         this.recovery.unpause(room);
         room.spectatorIds = room.spectatorIds.filter((id) => id !== playerId);
         room.players = room.players.filter((id) => id !== playerId);
@@ -310,6 +339,7 @@ export class RoomsService {
             room.hostId = this.members(room)[0];
         }
         forfeit(room, playerId);
+        if (this.isFinished(room)) this.endLoading(room);
         return this.reconcileReturns(room);
     }
     view(room: GameRoom, viewerId?: string, summary = false) {
@@ -357,6 +387,8 @@ export class RoomsService {
         if (room.gameType !== gameType) {
             room.gameType = gameType;
             room.gameOptions = readGameOptions(gameType);
+            // The size of a go board must not carry over to gomoku.
+            room.boardSize = defaultBoardSize(gameType);
             room.maxPlayer = Math.max(room.maxPlayer, minPlayers(gameType));
             delete room.gomokuSeats;
             room.readyPlayerIds = [];
@@ -375,6 +407,7 @@ export class RoomsService {
         const members = this.members(room);
         room.memberProfiles = Object.fromEntries(Object.entries(room.memberProfiles ?? {}).filter(([id]) => members.includes(id)));
         room.status = 'watting';
+        this.endLoading(room);
         room.readyPlayerIds = [];
         room.returnedIds = [];
         return room;

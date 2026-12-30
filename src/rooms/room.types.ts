@@ -43,4 +43,6 @@ export interface GameRoom {
     boardTurnSeconds?: number;
     hasPassword?: boolean;
     disconnected?: Record<string, number>;
+    /** Players whose table is not on their screen yet. The match and its clocks stand still until they are ready or the time is up. */
+    loading?: { playerIds: string[]; until: number };
 }

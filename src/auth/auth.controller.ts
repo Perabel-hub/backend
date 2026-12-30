@@ -4,7 +4,7 @@ import { Throttle } from "@nestjs/throttler";
 import { AccessTokenGuard, type AuthenticatedRequest } from "./auth.guard.js";
 import { SessionThrottlerGuard } from "./session-throttler.guard.js";
 import { AuthService } from "./auth.service.js";
-import { AccessTokenResponseDto, GoogleCodeDto, GoogleStartDto, RefreshTokenDto, SessionResponseDto, UserResponseDto, UpdateProfileDto } from "./dto/auth.dto.js";
+import { BlockControlsDto, AccessTokenResponseDto, GoogleCodeDto, GoogleStartDto, RefreshTokenDto, SessionResponseDto, UserResponseDto, UpdateProfileDto } from "./dto/auth.dto.js";
 
 // Logins arrive through the frontend server, so every user shares its IP here.
 // The frontend applies the per-user login limit; this only caps the total.
@@ -47,6 +47,15 @@ export class AuthController {
   session(@Body() dto: RefreshTokenDto) {
     return this.auth.session(dto.refreshToken);
   }
+  @Header("Cache-Control", "no-store")
+  @Post("block-controls")
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 60, ttl: 60000 } })
+  @ApiOperation({ summary: "로그인 계정의 블록 게임 설정 조회 또는 저장" })
+  blockControls(@Body() dto: BlockControlsDto) {
+    return this.auth.blockControls(dto.refreshToken, dto.userId, dto.controls);
+  }
+
   @Header("Cache-Control", "no-store")
   @Post("profile")
   @HttpCode(HttpStatus.OK)
