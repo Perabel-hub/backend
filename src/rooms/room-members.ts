@@ -2,8 +2,8 @@ import type { GameRoom } from './room.types.js';
 import { capacity, syncSeats } from './room-seats.js';
 import { nextSnowflakeId } from '../ids/snowflake.js';
 
-export function assertConnected(room: GameRoom) {
-    if (Object.keys(room.disconnected ?? {}).length)
+export function assertConnected(room: GameRoom, ids?: (string | null)[]) {
+    if (Object.keys(room.disconnected ?? {}).some(id => !ids || ids.includes(id)))
         throw new Error('참가자의 재접속을 기다리고 있어요.');
 }
 
@@ -115,7 +115,6 @@ export function changeRole(room: GameRoom, actor: string, role: unknown, target:
 export function changeSeat(room: GameRoom, actor: string, seat: unknown, target: unknown = actor) {
     if (room.status !== 'watting')
         throw new Error('대기방에서만 자리를 바꿀 수 있어요.');
-    assertConnected(room);
     if (!isSeat(room, seat))
         throw new Error('바꿀 자리를 선택해 주세요.');
     if (typeof target !== 'string' ||
@@ -125,6 +124,7 @@ export function changeSeat(room: GameRoom, actor: string, seat: unknown, target:
     syncSeats(room);
     const seats = room.gomokuSeats!;
     const from = seats.indexOf(target), to = seat - 1;
+    assertConnected(room, [target, seats[to]]);
     if (from !== to && seats[to] && room.hostId !== actor)
         throw new Error('다른 참가자와 자리를 맞바꾸는 일은 방장만 할 수 있어요.');
     if (from !== to) {
@@ -132,5 +132,22 @@ export function changeSeat(room: GameRoom, actor: string, seat: unknown, target:
         room.players = seats.filter((id): id is string => id !== null);
         room.readyPlayerIds = [];
     }
+    return room;
+}
+
+/** The host lets two members change places: two players their seats, or a player and a spectator their roles. */
+export function swapMembers(room: GameRoom, actor: string, ids: unknown) {
+    if (room.status !== 'watting')
+        throw new Error('대기방에서만 자리를 바꿀 수 있어요.');
+    const [first, second] = Array.isArray(ids) && ids.length === 2 ? ids as unknown[] : [];
+    if (room.hostId !== actor || typeof first !== 'string' || typeof second !== 'string' || first === second ||
+        !members(room).includes(first) || !members(room).includes(second))
+        throw new Error('방장만 두 사람의 자리를 맞바꿀 수 있어요.');
+    syncSeats(room);
+    const other = (id: string) => id === first ? second : id === second ? first : id;
+    room.gomokuSeats = room.gomokuSeats!.map(id => id && other(id));
+    room.players = room.gomokuSeats.filter((id): id is string => id !== null);
+    room.spectatorIds = room.spectatorIds.map(other);
+    room.readyPlayerIds = [];
     return room;
 }

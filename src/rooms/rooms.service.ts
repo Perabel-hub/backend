@@ -73,7 +73,11 @@ export class RoomsService {
             throw new Error('방을 찾을 수 없습니다.');
         if (this.inFlight.has(code))
             throw new Error('이전 게임 요청을 처리 중이에요.');
-        if (operation === 'start') this.assertCanStart(room, actor);
+        if (operation === 'start') {
+            this.assertCanStart(room, actor);
+            // A match never waits for its spectators, so those who are away do not hold up the start either.
+            if (room.hostId === actor && room.status === 'watting') for (const id of room.spectatorIds.filter(id => room.disconnected?.[id])) this.leave(code, id);
+        }
         else roster.assertLoaded(room);
         // Chat and profile photos stay on the central server; omit them before cloning.
         const state = gameState(room);
@@ -162,9 +166,11 @@ export class RoomsService {
         return room.status === 'playing' && activeGame(room)?.phase === 'finished';
     }
 
+    /** The room is open for the next match once its players are back. Spectators come along. */
     private reconcileReturns(room: GameRoom) {
+        const awaited = room.players.length ? room.players : room.spectatorIds;
         if (this.isFinished(room) &&
-            this.members(room).every((id) => room.returnedIds?.includes(id)))
+            awaited.every((id) => room.returnedIds?.includes(id)))
             return this.clearGame(room);
         return room;
     }
@@ -227,6 +233,10 @@ export class RoomsService {
 
     changeSeat(roomCode: string, actor: string, seat: unknown, target: unknown = actor) {
         return roster.changeSeat(this.member(roomCode, actor), actor, seat, target);
+    }
+
+    swapMembers(roomCode: string, actor: string, ids: unknown) {
+        return roster.swapMembers(this.member(roomCode, actor), actor, ids);
     }
 
     transferHost(roomCode: string, actor: string, target: unknown) {
