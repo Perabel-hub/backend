@@ -1,6 +1,7 @@
 # Development deployment
-- Production: master, existing VM checkouts and existing Compose projects; perabel.net redirects to front.perabel.net.
+- Production: master, existing VM checkouts and existing Compose projects; perabel.net serves the frontend and front.perabel.net redirects to perabel.net.
 - Development: develop, VM checkouts under ~/perabel-develop, Compose project perabel-develop, private Docker network and Mongo volume, ports 127.0.0.1:3100 (frontend) / 3101 (backend).
+- The VM deployment user needs non-interactive SSH read access to each application and worker repository on github.com. New development checkouts use this identity, independently of the game-core package build token.
 - Bootstrap BEFORE merging deployment PRs: configure DNS A record for develop.perabel.net at the VM's public IP, provision a separate OAuth client with callback https://develop.perabel.net/api/auth/callback, and a separate profile bucket perabel-develop-profile-images with VM service account access (or profile uploads will fail).
 - `~/.config/perabel/develop.env` is created automatically on the first develop deployment, with random JWT and NATS secrets and mode 600. An existing file is never changed. To enable Google login, add the development GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to it and rerun the backend develop workflow. Never copy or symlink the production .env. The existing read-only game-core credential is used for builds.
 - After merging backend PR, run its develop workflow first to bootstrap. Then merge frontend/game workflow PRs and run each develop workflow if needed. Gateway PR will install a separate TLS vhost using existing Certbot account and webroot. If DNS or certificate fails, fix and rerun the develop gateway workflow.

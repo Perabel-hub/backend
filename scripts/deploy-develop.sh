@@ -57,7 +57,7 @@ checkout() {
   repo=$(repo_for "$name")
   [[ ! -L "$path" ]] || exit 1
   if [[ ! -d "$path/.git" ]]; then
-    git clone --branch develop --single-branch "https://github.com/Perabel-hub/$repo.git" "$path"
+    git clone --branch develop --single-branch "git@github.com:Perabel-hub/$repo.git" "$path"
   fi
   [[ -z "$(git -C "$path" status --porcelain)" ]] || { echo "Dirty checkout: $path" >&2; exit 1; }
   if [[ "$name" == "$service" ]]; then
