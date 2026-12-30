@@ -1,5 +1,5 @@
 import { ApiProperty } from "@nestjs/swagger";
-import { IsOptional, IsString, Matches, MaxLength, MinLength } from "class-validator";
+import { IsObject, IsOptional, IsString, Matches, MaxLength, MinLength } from "class-validator";
 
 export class GoogleStartDto {
   @ApiProperty({ required: false, description: "Allowed Google callback URI" })
@@ -34,6 +34,16 @@ export class RefreshTokenDto {
   @MaxLength(4096)
   refreshToken!: string;
 }
+export class BlockControlsDto extends RefreshTokenDto {
+  @IsString()
+  @MaxLength(128)
+  userId!: string;
+
+  @IsOptional()
+  @IsObject()
+  controls?: Record<string, unknown>;
+}
+
 export class UpdateProfileDto extends RefreshTokenDto {
   @ApiProperty({ description: "계정 닉네임", minLength: 1, maxLength: 16 })
   @IsString()
