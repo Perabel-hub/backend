@@ -8,6 +8,8 @@ import { BackendTokenVerifier } from '../auth/backend-token-verifier.js';
 import { RoomsService } from './rooms.service.js';
 import { SocketSessions } from './socket-sessions.js';
 import { RoomDeadlines } from './room-deadlines.js';
+import { BotDriver } from './bot-driver.js';
+import { isBot } from './bots.js';
 @WebSocketGateway({
     cors: {
         origin: (origin, callback) => {
@@ -84,6 +86,7 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
     }
     private readonly sessions: SocketSessions;
     private readonly deadlines: RoomDeadlines;
+    private readonly bots: BotDriver;
 
     presence() {
         return this.sessions.presence();
@@ -98,6 +101,7 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
     ) {
         this.sessions = new SocketSessions(auth, communicationLogger);
         this.deadlines = new RoomDeadlines(roomsService, room => this.broadcastRoom(room), () => this.broadcastList());
+        this.bots = new BotDriver(roomsService, room => this.broadcastRoom(room));
     }
 
     afterInit(server: Server) {
@@ -141,6 +145,7 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
         const closed = this.roomsService.closeInactiveRooms();
         for (const room of closed) {
             this.deadlines.cancel(room.roomCode);
+            this.bots.cancel(room.roomCode);
             for (const [account, entry] of this.recoveries) {
                 if (entry.roomCode === room.roomCode) {
                     clearTimeout(entry.timer);
@@ -395,6 +400,7 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
             this.server.to(playerId).emit('room:update', view);
         }
         this.deadlines.schedule(room);
+        this.bots.schedule(room);
     }
     onModuleDestroy() {
         this.shuttingDown = true;
@@ -403,6 +409,7 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
         this.recoveries.clear();
         this.sessions.destroy();
         this.deadlines.destroy();
+        this.bots.destroy();
     }
     private async action(client: Socket, operation: (roomCode: string) => GameRoom | Promise<GameRoom>, listChanged = false) {
         try {
@@ -559,6 +566,12 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
     }) {
         try {
             const room = this.roomsService.hostTarget(client.data.roomCode as string, client.id, data?.playerId);
+            if (isBot(data.playerId as string)) {
+                this.roomsService.leave(room.roomCode, data.playerId as string);
+                this.broadcastRoom(room);
+                this.broadcastList();
+                return { success: true };
+            }
             const target = this.server.sockets.sockets.get(data.playerId as string);
             if (!target || target.data.roomCode !== room.roomCode || target.data.roomOperation)
                 throw new Error('지금은 내보낼 수 없어요.');
@@ -579,6 +592,16 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
                 message: error instanceof Error ? error.message : '강퇴에 실패했어요.',
             };
         }
+    }
+
+    /** Test bots fill empty seats. The server decides who may add them; the button in the lobby is only a shortcut. */
+    @SubscribeMessage('room:bots')
+    addBots(@ConnectedSocket() client: Socket, @MessageBody() data?: { fill?: unknown }) {
+        return this.action(client, code => {
+            if (!this.auth.mayUseTestBots(client.data.userId as string))
+                throw new Error('관리자만 테스트 봇을 추가할 수 있어요.');
+            return this.roomsService.addBots(code, client.id, data?.fill === true);
+        }, true);
     }
 
     @SubscribeMessage('room:game')
@@ -639,6 +662,7 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
         }
         else {
             this.deadlines.cancel(roomCode);
+            this.bots.cancel(roomCode);
         }
         this.broadcastList();
     }
