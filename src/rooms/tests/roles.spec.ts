@@ -44,7 +44,12 @@ describe('duel room roles and host controls', () => {
         s.suspend(c, 'watcher');
         s.suspend(c, 'b');
         await expect(s.gameCommand(c, 'a', 'start')).rejects.toThrow();
+        // A start that fails sends nobody away.
+        expect(r.spectatorIds).toEqual(['watcher', 'other']);
+        expect(r.disconnected).toHaveProperty('watcher');
         s.resume(c, 'b', 'new-b');
+        await expect(s.gameCommand(c, 'new-b', 'start')).rejects.toThrow();
+        expect(r.spectatorIds).toEqual(['watcher', 'other']);
         await s.gameCommand(c, 'a', 'start', { together: true });
         expect(r.status).toBe('playing');
         expect(r.spectatorIds).toEqual(['other']);
