@@ -84,8 +84,14 @@ jobs:
 
             # Each game is now an independent sibling checkout. Do not build an old combined game-server.
             for game in gomoku go chess janggi othello yacht skullking tichu mahjong yutnori mighty dixit quoridor; do
+              # First deployment of a new game: the game's own workflow needs this Compose file, so clone it here.
+              if [[ ! -e "../${game}-server" ]]; then
+                GIT_TERMINAL_PROMPT=0 git clone --branch master --single-branch "https://github.com/Perabel-hub/perabel-${game}.git" "../${game}-server"
+              elif [[ ! -f "../${game}-server/package-lock.json" ]]; then
+                git -C "../${game}-server" pull --ff-only origin master
+              fi
               test -f "../${game}-server/package-lock.json" || {
-                echo "Missing ../${game}-server checkout; provision the independent game projects first."
+                echo "../${game}-server has no game code; merge perabel-${game} develop into master first."
                 exit 1
               }
             done
