@@ -62,6 +62,18 @@ function advanceBoard(room: GameRoom) {
     return room;
 }
 
+/** Both players agree to count: that is the same as passing one after the other, which the Go worker already answers with the score. */
+async function countPoints(request: GameRequest, dispatch: (request: GameRequest) => Promise<GameRoom>) {
+    let room = request.room;
+    for (let pass = 0; pass < 2 && room.boardGame?.phase === 'playing'; pass++) {
+        const { id, moves, turnId } = room.boardGame;
+        room = await dispatch({ ...request, room, actor: turnId, data: { id, moveNumber: moves.length, pass: true } });
+    }
+    return room;
+}
+
+const OFFERS = ['drawRequest', 'drawAccept', 'drawReject', 'scoreRequest'];
+
 // Keep agreement and clock state in the authoritative lobby snapshot; workers
 // remain responsible for validating and executing ordinary board moves.
 export async function boardLifecycle(request: GameRequest, dispatch: (request: GameRequest) => Promise<GameRoom>) {
@@ -71,7 +83,7 @@ export async function boardLifecycle(request: GameRequest, dispatch: (request: G
     const action = (request.data as { action?: unknown } | undefined)?.action;
     if (action === 'undoRequest' && room.gameOptions?.undo === false) throw new Error('이 방은 무르기를 허용하지 않아요.');
     if (go && (request.operation !== 'boardMove' ||
-        (!room.boardGame?.drawRequest && action !== 'drawRequest' && action !== 'drawAccept' && action !== 'drawReject')))
+        (!room.boardGame?.drawRequest && !OFFERS.includes(String(action)))))
         return dispatch(request);
     if (request.operation === 'start') {
         const updated = await dispatch(request);
@@ -112,12 +124,13 @@ export async function boardLifecycle(request: GameRequest, dispatch: (request: G
     }
     if (g.phase !== 'playing') throw new Error('진행 중인 대국을 확인해 주세요.');
     const pending = g.undoRequest ?? g.drawRequest;
-    if (action === 'drawRequest' || (!go && action === 'undoRequest')) {
+    if (action === 'scoreRequest' && (!go || !g.moves.length)) throw new Error('지금은 계가를 요청할 수 없어요.');
+    if (action === 'drawRequest' || action === 'scoreRequest' || (!go && action === 'undoRequest')) {
         if (pending || (action === 'undoRequest' && !g.boardUndoState)) throw new Error('요청할 수 없어요.');
         if (go && g.endsAt && g.endsAt <= Date.now()) return dispatch({ ...request, operation: 'advance' });
         const agreement = { playerId: actor, moveNumber: g.moves.length, requestId: randomUUID() };
         if (action === 'undoRequest') g.undoRequest = agreement;
-        else g.drawRequest = agreement;
+        else g.drawRequest = action === 'scoreRequest' ? { ...agreement, kind: 'score' } : agreement;
         return room;
     }
     if (action === 'undoAccept' || action === 'undoReject' || action === 'drawAccept' || action === 'drawReject') {
@@ -132,7 +145,9 @@ export async function boardLifecycle(request: GameRequest, dispatch: (request: G
             }
             g.undoRequest = null;
         } else {
+            const counting = g.drawRequest?.kind === 'score';
             g.drawRequest = null;
+            if (action === 'drawAccept' && counting) return countPoints(request, dispatch);
             if (action === 'drawAccept') finishBoard(g, null, '합의 무승부');
         }
         return room;
