@@ -21,6 +21,17 @@ export class RoomDeadlines {
         const code = room.roomCode;
         this.cancel(code);
         if (this.stopped || Object.keys(room.disconnected ?? {}).length) return;
+        if (room.loading) {
+            const timer = setTimeout(() => {
+                this.timers.delete(code);
+                if (this.stopped || this.rooms.findOne(code) !== room) return;
+                this.rooms.endLoading(room);
+                this.broadcastRoom(room);
+            }, Math.max(1, room.loading.until - Date.now()));
+            timer.unref();
+            this.timers.set(code, timer);
+            return;
+        }
         const game = activeGame(room);
         const endsAt = duelGame(room)?.drawClock?.expiresAt ?? room.tableGame?.wakeAt ?? game?.endsAt;
         if (!endsAt || room.status !== 'playing' || (game?.phase !== 'playing' && game?.phase !== 'setup')) return;

@@ -7,6 +7,10 @@ export function assertConnected(room: GameRoom) {
         throw new Error('참가자의 재접속을 기다리고 있어요.');
 }
 
+export function assertLoaded(room: GameRoom) {
+    if (room.loading) throw new Error('다른 참가자의 화면이 준비되기를 기다리고 있어요.');
+}
+
 export function updateMemberProfile(room: GameRoom, actor: string, value: unknown, trusted = false) {
     const profile = value as {
         name?: unknown;

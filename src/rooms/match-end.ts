@@ -22,7 +22,7 @@ const opponent = (players: string[], id: string) => players.find(player => playe
 
 /** Finish a match whose turn clock ran out before the scheduled timer could do it. */
 export function expireTurn(room: GameRoom) {
-    if (Object.keys(room.disconnected ?? {}).length) return room;
+    if (room.loading || Object.keys(room.disconnected ?? {}).length) return room;
     const g = room.gomoku ?? room.boardGame;
     if (g?.phase !== 'playing' || !g.endsAt || Date.now() < g.endsAt) return room;
     const winner = opponent(g.players, g.turnId);

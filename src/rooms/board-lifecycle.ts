@@ -55,7 +55,7 @@ function kickoff(g: BoardState) {
 function advanceBoard(room: GameRoom) {
     const g = room.boardGame;
     if (g?.phase !== 'setup') return expireTurn(room);
-    if (g.endsAt && g.endsAt <= Date.now() && !Object.keys(room.disconnected ?? {}).length) {
+    if (g.endsAt && g.endsAt <= Date.now() && !room.loading && !Object.keys(room.disconnected ?? {}).length) {
         for (const id of g.players) if (!g.setupReady?.includes(id)) placeFormation(g, id, DEFAULT_FORMATION);
         kickoff(g);
     }
