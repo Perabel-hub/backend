@@ -112,12 +112,6 @@ services:
     build:
       context: ../mighty-server
       secrets: [game_core_token]
-  dixit-server:
-    <<: *worker
-    image: perabel-dixit:local
-    build:
-      context: ../dixit-server
-      secrets: [game_core_token]
   quoridor-server:
     <<: *worker
     image: perabel-quoridor:local

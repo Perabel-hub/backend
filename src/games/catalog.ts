@@ -1,6 +1,6 @@
 export const BOARD_GAMES = ['go', 'janggi', 'chess', 'othello'] as const;
 /** Games on the shared table frame: several seats, hidden hands or simultaneous choices. */
-export const TABLE_GAMES = ['yacht', 'skullking', 'tichu', 'mahjong', 'yutnori', 'mighty', 'dixit', 'quoridor'] as const;
+export const TABLE_GAMES = ['yacht', 'skullking', 'tichu', 'mahjong', 'yutnori', 'mighty', 'quoridor'] as const;
 export const GAME_TYPES = ['gomoku', ...BOARD_GAMES, ...TABLE_GAMES] as const;
 export type GameType = typeof GAME_TYPES[number];
 export type BoardGameType = typeof BOARD_GAMES[number];
@@ -18,7 +18,6 @@ const TABLE_COUNTS: Record<TableGameType, readonly number[]> = {
     mahjong: [4],
     yutnori: [2, 3, 4],
     mighty: [5],
-    dixit: [3, 4, 5, 6, 7, 8],
     quoridor: [2, 4],
 };
 const DUEL = [2] as const;

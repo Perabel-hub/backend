@@ -34,7 +34,6 @@ const SPECS: Record<GameType, Specs> = {
     },
     yutnori: { seating, pieces: pick(4, 2, 3, 4), teams: flag(false), backDo: flag(true), nak: flag(false) },
     mighty: { seating, rounds: pick(5, 3, 5, 10), minBid: pick(13, 12, 13, 14), misdeal: flag(true), openHands },
-    dixit: { seating, target: pick(30, 15, 20, 30), hand: pick(6, 5, 6, 7), openHands },
     quoridor: { seating, size: pick(9, 7, 9, 11), walls: pick(20, 12, 16, 20, 24) },
 };
 

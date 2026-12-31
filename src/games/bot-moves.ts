@@ -118,7 +118,7 @@ function tableAction(g: TableState, seat: number): Action | null {
         case 'mighty': return g.stage === 'bid' ? bid(g.view as Auction, g.hands[seat] as CardHand, seat) : trick(g, g.hands[seat] as CardHand, { suit: randomInt(4) });
         case 'tichu': return tichu(g, seat);
         case 'mahjong': return mahjong(g.stage, g.hands[seat] as Tiles);
-        // The worker's own choice already shows everything in Yutnori and Dixit.
+        // The worker's own choice already shows everything in Yutnori.
         default: return null;
     }
 }

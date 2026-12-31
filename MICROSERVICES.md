@@ -10,7 +10,7 @@
 | `chess-server` | 체스 합법 이동·체크·체크메이트·무승부 | `boardMove`, `boardResign` |
 | `janggi-server` | 장기 이동·장군·궁성·빅장 | `boardMove`, `boardResign` |
 | `othello-server` | 오델로 뒤집기·자동 패스·승패 | `boardMove`, `boardResign` |
-| `yacht-server`, `skullking-server`, `tichu-server`, `mahjong-server`, `yutnori-server`, `mighty-server`, `dixit-server`, `quoridor-server` | 야추·스컬킹·티츄·마작·윷놀이·마이티·딕싯·쿼리도 규칙, 점수, 시간 초과와 나간 사람의 자동 진행 | `tableAction` |
+| `yacht-server`, `skullking-server`, `tichu-server`, `mahjong-server`, `yutnori-server`, `mighty-server`, `quoridor-server` | 야추·스컬킹·티츄·마작·윷놀이·마이티·쿼리도 규칙, 점수, 시간 초과와 나간 사람의 자동 진행 | `tableAction` |
 
 ## 여러 명이 하는 게임
 
@@ -29,7 +29,7 @@
 
 ## 전체 실행
 
-배포 컴퓨터에서도 다음 프로젝트를 형제 디렉터리로 준비합니다: `backend`, `gomoku-server`, `go-server`, `chess-server`, `janggi-server`, `othello-server`, `yacht-server`, `skullking-server`, `tichu-server`, `mahjong-server`, `yutnori-server`, `mighty-server`, `dixit-server`, `quoridor-server`.
+배포 컴퓨터에서도 다음 프로젝트를 형제 디렉터리로 준비합니다: `backend`, `gomoku-server`, `go-server`, `chess-server`, `janggi-server`, `othello-server`, `yacht-server`, `skullking-server`, `tichu-server`, `mahjong-server`, `yutnori-server`, `mighty-server`, `quoridor-server`.
 
 1. `backend/.env.example`을 `.env`로 복사하고 MongoDB·JWT·Google 설정을 입력합니다.
 2. `NATS_TOKEN`에 충분히 긴 임의 문자열을 설정합니다. JWT 비밀키와 다른 값을 사용합니다.
@@ -141,14 +141,13 @@ npm run test:nats
 | `perabel-mahjong` | `~/mahjong-server` | `mahjong-server` |
 | `perabel-yutnori` | `~/yutnori-server` | `yutnori-server` |
 | `perabel-mighty` | `~/mighty-server` | `mighty-server` |
-| `perabel-dixit` | `~/dixit-server` | `dixit-server` |
 | `perabel-quoridor` | `~/quoridor-server` | `quoridor-server` |
 
 VM에는 최신 Docker Compose v2(`--wait` 지원), Git, `flock`이 필요합니다. `~/backend/.env`를 준비하고 중앙 NATS를 먼저 실행합니다. 비공개 저장소는 아래처럼 VM에서 접근 권한을 설정해 최초 clone합니다. 공개 저장소는 게임의 첫 자동 배포 때 clone할 수 있습니다.
 
 ```bash
 # GCP VM의 Bash에서 실행합니다. GitHub 저장소를 읽을 권한이 필요합니다.
-for game in gomoku go chess janggi othello yacht skullking tichu mahjong yutnori mighty dixit quoridor; do
+for game in gomoku go chess janggi othello yacht skullking tichu mahjong yutnori mighty quoridor; do
   git clone "git@github.com:Perabel-hub/perabel-${game}.git" "${HOME}/${game}-server"
 done
 cd ~/backend
