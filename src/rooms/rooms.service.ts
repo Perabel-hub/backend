@@ -34,6 +34,9 @@ export class RoomsService {
     private readonly waiting = new Set<string>();
     // Account IDs are never included in room views or worker snapshots.
     private readonly kickedAccounts = new Map<string, Set<string>>();
+    private readonly accounts = new WeakMap<GameRoom, Map<string, string>>();
+    /** Accounts that left a seat of the running match. Another socket does not make them a stranger to it. */
+    private readonly leftSeats = new WeakMap<GameRoom, Set<string>>();
     private readonly settings = new RoomSettings();
     private readonly recovery = new RoomRecovery();
     protected readonly rooms = new Map<string, GameRoom>();
@@ -228,7 +231,26 @@ export class RoomsService {
     }
 
     resume(code: string, oldId: string, newId: string) {
-        return this.recovery.resume(this.findOne(code), oldId, newId);
+        const room = this.recovery.resume(this.findOne(code), oldId, newId);
+        const account = this.accountOf(room, oldId);
+        this.accounts.get(room)?.delete(oldId);
+        this.remember(room, newId, account);
+        return room;
+    }
+
+    private accountOf(room: GameRoom, id: string) {
+        return this.accounts.get(room)?.get(id) ?? id;
+    }
+
+    private remember(room: GameRoom, id: string, account: string) {
+        const known = this.accounts.get(room) ?? new Map<string, string>();
+        this.accounts.set(room, known.set(id, account));
+    }
+
+    /** Whether this member may see every hand: a spectator who had no seat in the match, if the host allowed it. */
+    private seesHands(room: GameRoom, id?: string) {
+        return room.gameOptions?.openHands === true && !!id && room.spectatorIds.includes(id) &&
+            !this.leftSeats.get(room)?.has(this.accountOf(room, id));
     }
 
     configureRoom(roomCode: string, actor: string, value: unknown) {
@@ -290,7 +312,7 @@ export class RoomsService {
         throw new Error('방 코드를 생성하지 못했어요. 다시 시도해 주세요.');
     }
 
-    create(name: string, hostId: string, maxPlayer: number, gameType: unknown = 'gomoku', settings: InitialSettings = {}): GameRoom {
+    create(name: string, hostId: string, maxPlayer: number, gameType: unknown = 'gomoku', settings: InitialSettings = {}, accountId = hostId): GameRoom {
         this.maintenance.assertOpen();
         if (!isGameType(gameType))
             throw new Error('지원하지 않는 게임이에요.');
@@ -317,6 +339,7 @@ export class RoomsService {
         };
         syncSeats(room);
         this.rooms.set(room.roomCode, room);
+        this.remember(room, hostId, accountId);
         return room;
     }
 
@@ -345,6 +368,7 @@ export class RoomsService {
             room.players.push(playerId);
         else
             room.spectatorIds.push(playerId);
+        this.remember(room, playerId, accountId);
         syncSeats(room);
         return room;
     }
@@ -354,6 +378,9 @@ export class RoomsService {
         if (!room) {
             return null;
         }
+        if (room.tableGame?.players.includes(playerId))
+            this.leftSeats.set(room, (this.leftSeats.get(room) ?? new Set<string>()).add(this.accountOf(room, playerId)));
+        this.accounts.get(room)?.delete(playerId);
         // The table still shows the name of a player whose seat plays on.
         if (room.memberProfiles && !room.tableGame?.players.includes(playerId))
             delete room.memberProfiles[playerId];
@@ -388,7 +415,7 @@ export class RoomsService {
             ...(summary ? {} : { chat, memberProfiles }),
             gomoku: !summary && gomoku ? { ...gomoku, serverNow: Date.now() } : null,
             boardGame: !summary && boardGame ? boardView(boardGame, viewerId) : null,
-            tableGame: !summary && tableGame ? tableView(tableGame, viewerId) : null,
+            tableGame: !summary && tableGame ? tableView(tableGame, viewerId, this.seesHands(room, viewerId)) : null,
         };
     }
 
@@ -443,6 +470,7 @@ export class RoomsService {
         room.boardGame = null;
         room.gomoku = null;
         room.tableGame = null;
+        this.leftSeats.delete(room);
         const members = this.members(room);
         room.memberProfiles = Object.fromEntries(Object.entries(room.memberProfiles ?? {}).filter(([id]) => members.includes(id)));
         room.status = 'watting';
