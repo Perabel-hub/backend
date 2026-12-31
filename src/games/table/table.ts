@@ -2,14 +2,18 @@ import type { TableState } from './table.types.js';
 
 const ABSENT_DELAY = 900;
 
-/** What one member may see: their own hand, and never the secret part. */
-export function tableView(game: TableState, viewerId?: string) {
+/**
+ * What one member may see: their own hand, and never the secret part.
+ * `openHands` adds every hand, but not for anyone who has a seat in this match, even after giving it up.
+ */
+export function tableView(game: TableState, viewerId?: string, openHands = false) {
     const { secret: _secret, hands, turnHidden, ...view } = game;
     const seat = viewerId ? game.players.indexOf(viewerId) : -1;
     return {
         ...view,
         turnIds: turnHidden ? game.turnIds.filter(id => id === viewerId) : game.turnIds,
         hand: seat < 0 ? null : hands[seat],
+        ...(openHands && seat < 0 ? { hands } : {}),
         serverNow: Date.now(),
     };
 }
