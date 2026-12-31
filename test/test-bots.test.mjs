@@ -8,7 +8,7 @@ import { BotDriver } from '../dist/rooms/bot-driver.js';
 import { isBot } from '../dist/rooms/bots.js';
 import { AuthService } from '../dist/auth/auth.service.js';
 import { activeGame } from '../dist/rooms/game-snapshot.js';
-import { OFFERED_GAMES, maxPlayers, playerCounts } from '../dist/games/catalog.js';
+import { GAME_TYPES, maxPlayers, playerCounts } from '../dist/games/catalog.js';
 
 const settled = async (done, turns = 4000) => {
   for (let i = 0; i < turns && !done(); i++) await new Promise(resolve => setTimeout(resolve, 0));
@@ -17,7 +17,7 @@ const settled = async (done, turns = 4000) => {
 
 test('an administrator who hosts the room fills the seats of every game', () => {
   const service = new RoomsService({});
-  for (const type of OFFERED_GAMES) {
+  for (const type of GAME_TYPES) {
     const { roomCode } = service.create('room', 'host', 16, type);
     const room = service.addBots(roomCode, 'host', false);
     assert.equal(room.players.length, 2, type);

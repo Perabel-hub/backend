@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { RoomsService } from '../dist/rooms/rooms.service.js';
-import { GAME_TYPES, OFFERED_GAMES, PUT_AWAY_GAMES, playerCounts } from '../dist/games/catalog.js';
+import { GAME_TYPES, playerCounts } from '../dist/games/catalog.js';
 import { readGameOptions } from '../dist/games/game-options.js';
 
 /** Stands in for a worker: everyone answers at once, then the game ends. */
@@ -52,9 +52,7 @@ test('every game has valid default options and rejects unknown values', () => {
   assert.equal('other' in readGameOptions('yacht', { other: 1 }), false);
 });
 
-test('a game that is put away cannot be made or chosen', () => {
-  assert.deepEqual([...PUT_AWAY_GAMES], ['dixit']);
-  assert.equal(OFFERED_GAMES.length, GAME_TYPES.length - 1);
+test('a game that does not exist cannot be made or chosen', () => {
   const service = new RoomsService({});
   assert.throws(() => service.create('room', 'host', 8, 'dixit'), /지원하지 않는 게임/);
   const room = service.create('room', 'host', 8, 'gomoku');
@@ -179,7 +177,7 @@ test('an account that left its seat does not see the hands with another connecti
 
 test('only games with hidden hands offer to open them, and never on their own', () => {
   const offered = GAME_TYPES.filter(type => 'openHands' in readGameOptions(type));
-  assert.deepEqual([...offered].sort(), ['dixit', 'mahjong', 'mighty', 'skullking', 'tichu']);
+  assert.deepEqual([...offered].sort(), ['mahjong', 'mighty', 'skullking', 'tichu']);
   for (const type of offered) {
     assert.equal(readGameOptions(type).openHands, false);
     assert.throws(() => readGameOptions(type, { openHands: 'yes' }));

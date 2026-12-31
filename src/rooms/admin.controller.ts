@@ -3,7 +3,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { AccessTokenGuard } from '../auth/auth.guard.js';
 import { AdminGuard } from '../auth/admin.guard.js';
 import { AuthService } from '../auth/auth.service.js';
-import { OFFERED_GAMES } from '../games/catalog.js';
+import { GAME_TYPES } from '../games/catalog.js';
 import { activeGame } from './game-snapshot.js';
 import { GameTransport } from '../messaging/game-transport.js';
 import { RoomsGateway } from './rooms.gateway.js';
@@ -49,7 +49,7 @@ export class AdminController {
         spectators: rooms.reduce((sum, room) => sum + room.spectators, 0),
         disconnected: rooms.reduce((sum, room) => sum + room.disconnected, 0),
       },
-      games: OFFERED_GAMES.map(gameType => ({
+      games: GAME_TYPES.map(gameType => ({
         gameType, rooms: rooms.filter(room => room.gameType === gameType).length,
         players: rooms.filter(room => room.gameType === gameType).reduce((sum, room) => sum + room.players, 0),
       })),

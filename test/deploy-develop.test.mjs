@@ -43,7 +43,7 @@ test('first develop deployment creates private random secrets and starts the who
   assert.equal(new Set(secrets).size, 3);
   assert.equal(statSync(envFile).mode & 0o777, 0o600);
   assert.ok(secrets.every(secret => !result.stdout.includes(secret)));
-  assert.match(readFileSync(join(home, 'docker.log'), 'utf8'), /up -d --build --wait --wait-timeout 180\n/);
+  assert.match(readFileSync(join(home, 'docker.log'), 'utf8'), /up -d --build --remove-orphans --wait --wait-timeout 180\n/);
   assert.ok(existsSync(join(home, 'perabel-develop', 'backend')));
 });
 
