@@ -8,6 +8,11 @@ export type TableGameType = typeof TABLE_GAMES[number];
 
 const includes = (list: readonly string[], value: unknown) => typeof value === 'string' && list.includes(value);
 export const isGameType = (value: unknown): value is GameType => includes(GAME_TYPES, value);
+/** Games that are put away for now. Their code and workers stay; take a game off this list to offer it again. */
+export const PUT_AWAY_GAMES: readonly GameType[] = ['dixit'];
+export const OFFERED_GAMES: readonly GameType[] = GAME_TYPES.filter(type => !PUT_AWAY_GAMES.includes(type));
+/** Games a room can be made for. */
+export const isOfferedGame = (value: unknown): value is GameType => includes(OFFERED_GAMES, value);
 export const isBoardGame = (value: unknown): value is BoardGameType => includes(BOARD_GAMES, value);
 export const isTableGame = (value: unknown): value is TableGameType => includes(TABLE_GAMES, value);
 

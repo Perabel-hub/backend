@@ -2,11 +2,11 @@ import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { RoomsService } from '../dist/rooms/rooms.service.js';
-import { GAME_TYPES, playerCounts } from '../dist/games/catalog.js';
+import { GAME_TYPES, OFFERED_GAMES, PUT_AWAY_GAMES, playerCounts } from '../dist/games/catalog.js';
 import { readGameOptions } from '../dist/games/game-options.js';
 
 /** Stands in for a worker: everyone answers at once, then the game ends. */
-function setup({ gameType = 'dixit', players = ['a', 'b', 'c'], maxPlayer = 8, options, ...start } = {}) {
+function setup({ gameType = 'skullking', players = ['a', 'b', 'c'], maxPlayer = 8, options, ...start } = {}) {
   const requests = [];
   const transport = {
     async request(request) {
@@ -52,6 +52,16 @@ test('every game has valid default options and rejects unknown values', () => {
   assert.equal('other' in readGameOptions('yacht', { other: 1 }), false);
 });
 
+test('a game that is put away cannot be made or chosen', () => {
+  assert.deepEqual([...PUT_AWAY_GAMES], ['dixit']);
+  assert.equal(OFFERED_GAMES.length, GAME_TYPES.length - 1);
+  const service = new RoomsService({});
+  assert.throws(() => service.create('room', 'host', 8, 'dixit'), /지원하지 않는 게임/);
+  const room = service.create('room', 'host', 8, 'gomoku');
+  assert.throws(() => service.selectGame(room.roomCode, 'host', 'dixit'), /지원하지 않는 게임/);
+  assert.equal(room.gameType, 'gomoku');
+});
+
 test('seats follow the game and the size of the room', () => {
   const { service, room, code } = setup({ gameType: 'yacht', maxPlayer: 4, players: ['a', 'b', 'c', 'd'] });
   assert.deepEqual(room.gomokuSeats, ['a', 'b', 'c', 'd']);
@@ -74,10 +84,10 @@ test('seats follow the game and the size of the room', () => {
 });
 
 test('changing options keeps the others and never breaks the room', () => {
-  const { service, room, code } = setup({ options: { target: 15 } });
-  service.configureRoom(code, 'a', { name: 'x', maxPlayers: 8, gameOptions: { hand: 5, turnSeconds: 90 } });
-  assert.deepEqual(room.gameOptions, { seating: 'seat', target: 15, hand: 5, openHands: false, turnSeconds: 90 });
-  assert.throws(() => service.configureRoom(code, 'a', { name: 'y', maxPlayers: 8, gameOptions: { hand: 9 } }));
+  const { service, room, code } = setup({ options: { rounds: 7 } });
+  service.configureRoom(code, 'a', { name: 'x', maxPlayers: 8, gameOptions: { scoring: 'rascal', turnSeconds: 90 } });
+  assert.deepEqual(room.gameOptions, { seating: 'seat', rounds: 7, scoring: 'rascal', expansion: false, openHands: false, turnSeconds: 90 });
+  assert.throws(() => service.configureRoom(code, 'a', { name: 'y', maxPlayers: 8, gameOptions: { rounds: 9 } }));
   assert.equal(room.name, 'x');
   service.configureRoom(code, 'a', { name: 'x', maxPlayers: 3 });
   assert.equal(room.gomokuSeats.length, 3);
@@ -131,11 +141,11 @@ test('an account that left its seat does not see the hands with another connecti
   const transport = { async request({ room }) {
     const next = structuredClone(room);
     next.status = 'playing';
-    next.tableGame = { id: 'game', type: 'dixit', phase: 'playing', players: next.players, stage: 'match', step: 1, turnIds: [...next.players], turnSeconds: 0, startedAt: 1, finishedAt: null,
+    next.tableGame = { id: 'game', type: 'skullking', phase: 'playing', players: next.players, stage: 'match', step: 1, turnIds: [...next.players], turnSeconds: 0, startedAt: 1, finishedAt: null,
       absent: [], scores: [0, 0, 0, 0], winnerIds: [], result: '', log: [], options: {}, view: {}, hands: next.players.map(id => ({ cards: `cards of ${id}` })), secret: {} };
     return next;
   } };
-  const service = new RoomsService(transport), room = service.create('x', 'a1', 8, 'dixit', { gameOptions: { openHands: true } }, 'A'), code = room.roomCode;
+  const service = new RoomsService(transport), room = service.create('x', 'a1', 8, 'skullking', { gameOptions: { openHands: true } }, 'A'), code = room.roomCode;
   for (const id of ['B', 'C', 'D']) service.join(code, `${id.toLowerCase()}1`, undefined, id);
   await service.gameCommand(code, 'a1', 'start');
   const open = id => 'hands' in service.view(room, id).tableGame;

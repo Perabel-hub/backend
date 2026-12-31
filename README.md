@@ -4,6 +4,8 @@
 
 게임 프로젝트: `gomoku-server`, `go-server`, `chess-server`, `janggi-server`, `othello-server`, `yacht-server`, `skullking-server`, `tichu-server`, `mahjong-server`, `yutnori-server`, `mighty-server`, `dixit-server`, `quoridor-server`.
 
+딕싯은 잠시 내려 둔 게임입니다. 서버와 코드는 그대로 있고 새 방만 만들 수 없습니다. 다시 열려면 `src/games/catalog.ts`의 `PUT_AWAY_GAMES`와 frontend `game-catalog.ts`의 `PUT_AWAY_GAMES`에서 `dixit`을 뺍니다.
+
 전체 실행·서비스 역할·NATS 연결·개별 배포·현재 상태 관리의 제한은 [MICROSERVICES.md](./MICROSERVICES.md)를 확인하세요.
 
 ## 실행

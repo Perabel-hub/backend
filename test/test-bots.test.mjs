@@ -8,7 +8,7 @@ import { BotDriver } from '../dist/rooms/bot-driver.js';
 import { isBot } from '../dist/rooms/bots.js';
 import { AuthService } from '../dist/auth/auth.service.js';
 import { activeGame } from '../dist/rooms/game-snapshot.js';
-import { GAME_TYPES, maxPlayers, playerCounts } from '../dist/games/catalog.js';
+import { OFFERED_GAMES, maxPlayers, playerCounts } from '../dist/games/catalog.js';
 
 const settled = async (done, turns = 4000) => {
   for (let i = 0; i < turns && !done(); i++) await new Promise(resolve => setTimeout(resolve, 0));
@@ -17,7 +17,7 @@ const settled = async (done, turns = 4000) => {
 
 test('an administrator who hosts the room fills the seats of every game', () => {
   const service = new RoomsService({});
-  for (const type of GAME_TYPES) {
+  for (const type of OFFERED_GAMES) {
     const { roomCode } = service.create('room', 'host', 16, type);
     const room = service.addBots(roomCode, 'host', false);
     assert.equal(room.players.length, 2, type);
@@ -119,7 +119,7 @@ test('the worker chooses for a bot like for an absent seat, without giving the s
       const next = structuredClone(room);
       requests.push({ operation, absent: next.tableGame?.absent, wakeAt: next.tableGame?.wakeAt });
       if (operation === 'start') Object.assign(next, { status: 'playing', tableGame: {
-        id: 'game', type: 'dixit', phase: 'playing', players: next.players, stage: 'match', step: 1, turnIds: [...next.players],
+        id: 'game', type: 'skullking', phase: 'playing', players: next.players, stage: 'match', step: 1, turnIds: [...next.players],
         turnSeconds: 60, startedAt: 1, finishedAt: null, absent: [], endsAt: 9e15, wakeAt: 9e15, scores: [0, 0, 0], winnerIds: [],
         result: '', log: [], options: {}, view: {}, hands: [{}, {}, {}], secret: {},
       } });
@@ -127,7 +127,7 @@ test('the worker chooses for a bot like for an absent seat, without giving the s
       return next;
     },
   });
-  const room = service.create('room', 'host', 3, 'dixit'), code = room.roomCode;
+  const room = service.create('room', 'host', 3, 'skullking'), code = room.roomCode;
   service.addBots(code, 'host', true);
   await service.gameCommand(code, 'host', 'start');
   const driver = new BotDriver(service, () => driver.schedule(room), 0);
