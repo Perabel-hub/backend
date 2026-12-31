@@ -127,6 +127,46 @@ test('only spectators see every hand, and only when the host allowed it before t
   assert.throws(() => service.configureRoom(code, 'a', { name: 'x', maxPlayers: 8, gameOptions: { openHands: false } }));
 });
 
+test('an account that left its seat does not see the hands with another connection', async () => {
+  const transport = { async request({ room }) {
+    const next = structuredClone(room);
+    next.status = 'playing';
+    next.tableGame = { id: 'game', type: 'dixit', phase: 'playing', players: next.players, stage: 'match', step: 1, turnIds: [...next.players], turnSeconds: 0, startedAt: 1, finishedAt: null,
+      absent: [], scores: [0, 0, 0, 0], winnerIds: [], result: '', log: [], options: {}, view: {}, hands: next.players.map(id => ({ cards: `cards of ${id}` })), secret: {} };
+    return next;
+  } };
+  const service = new RoomsService(transport), room = service.create('x', 'a1', 8, 'dixit', { gameOptions: { openHands: true } }, 'A'), code = room.roomCode;
+  for (const id of ['B', 'C', 'D']) service.join(code, `${id.toLowerCase()}1`, undefined, id);
+  await service.gameCommand(code, 'a1', 'start');
+  const open = id => 'hands' in service.view(room, id).tableGame;
+  // The one who made the room, someone who joined it, and someone who had reconnected before leaving.
+  service.suspend(code, 'c1', Date.now() + 60000);
+  service.resume(code, 'c1', 'c2');
+  for (const [old, next, account] of [['a1', 'a2', 'A'], ['b1', 'b2', 'B'], ['c2', 'c3', 'C']]) {
+    service.leave(code, old);
+    service.join(code, next, undefined, account);
+    assert.ok(room.spectatorIds.includes(next));
+    assert.equal(open(next), false, account);
+  }
+  // Neither does reconnecting or leaving again as a spectator.
+  service.suspend(code, 'b2', Date.now() + 60000);
+  service.resume(code, 'b2', 'b3');
+  assert.equal(open('b3'), false);
+  service.leave(code, 'b3');
+  service.join(code, 'b4', undefined, 'B');
+  assert.equal(open('b4'), false);
+  service.join(code, 'e1', undefined, 'E');
+  assert.equal(open('e1'), true);
+  assert.doesNotMatch(JSON.stringify(service.view(room, 'e1')), /"[A-E]"/);
+  // The next match starts afresh.
+  service.reset(code, room.hostId, true);
+  const again = ['a2', 'b4', 'd1'].filter(id => !room.players.includes(id));
+  assert.equal(room.status, 'watting');
+  for (const id of again) service.changeRole(code, id, 'player');
+  await service.gameCommand(code, room.hostId, 'start');
+  assert.equal(open('c3'), true);
+});
+
 test('only games with hidden hands offer to open them, and never on their own', () => {
   const offered = GAME_TYPES.filter(type => 'openHands' in readGameOptions(type));
   assert.deepEqual([...offered].sort(), ['dixit', 'mahjong', 'mighty', 'skullking', 'tichu']);

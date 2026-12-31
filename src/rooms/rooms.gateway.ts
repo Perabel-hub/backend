@@ -220,7 +220,7 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
                 gomokuTurnSeconds: data?.gomokuTurnSeconds,
                 gomokuAllowUndo: data?.gomokuAllowUndo,
                 gomokuForbidDoubleThree: data?.gomokuForbidDoubleThree,
-            });
+            }, client.data.userId as string);
             roomCode = room.roomCode;
             await client.leave('lobby');
             await client.join(roomCode);
