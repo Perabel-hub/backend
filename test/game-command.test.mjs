@@ -93,28 +93,28 @@ test('retired game is rejected and duel seat order is passed to workers', async 
   }
 });
 
-test('chess survives a threat, restores the pre-threat position and stops on king capture', async () => {
+test('chess survives a threat, restores the pre-threat position and stops on a checkmate', async () => {
   const { service, room, start } = setup('chess');
   await start();
   const send = (actor, data) => service.gameCommand(room.roomCode, actor, 'boardMove', {
     id: room.boardGame.id, moveNumber: room.boardGame.moves.length, ...data,
   });
-  for (const [actor, from, to] of [['a',53,45], ['b',12,28], ['a',54,38]])
+  for (const [actor, from, to] of [['a',52,36], ['b',13,21]])
     await send(actor,{from,to});
   const before = structuredClone(room.boardGame);
-  await send('b',{from:3,to:39});
+  await send('a',{from:59,to:31});
   assert.equal(room.boardGame.phase,'playing');
-  assert.equal(room.boardGame.turnId,'a');
-  await send('b',{action:'undoRequest'});
-  await send('a',{action:'undoAccept', requestId:room.boardGame.undoRequest.requestId});
+  assert.equal(room.boardGame.turnId,'b');
+  await send('a',{action:'undoRequest'});
+  await send('b',{action:'undoAccept', requestId:room.boardGame.undoRequest.requestId});
   for (const key of ['board','moves','legalMoves','fen','positions','turnId'])
     assert.deepEqual(room.boardGame[key],before[key]);
-  await send('b',{from:3,to:39});
-  await send('a',{from:48,to:40});
-  await send('b',{from:39,to:60});
+  await send('a',{from:57,to:42});
+  await send('b',{from:14,to:30});
+  await send('a',{from:59,to:31});
   const game = service.view(room,'a').boardGame;
   assert.equal(game.phase,'finished');
-  assert.equal(game.winnerId,'b');
+  assert.equal(game.winnerId,'a');
   assert.equal(game.canUndo,false);
   assert.equal(game.endsAt,undefined);
   assert.equal(game.fen,undefined);
