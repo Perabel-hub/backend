@@ -383,12 +383,13 @@ export class RoomsService {
     }
     view(room: GameRoom, viewerId?: string, summary = false) {
         const { gomoku, boardGame, tableGame, chat, memberProfiles, ...base } = room;
+        const openHands = room.gameOptions?.openHands === true && !!viewerId && room.spectatorIds.includes(viewerId);
         return {
             ...base,
             ...(summary ? {} : { chat, memberProfiles }),
             gomoku: !summary && gomoku ? { ...gomoku, serverNow: Date.now() } : null,
             boardGame: !summary && boardGame ? boardView(boardGame, viewerId) : null,
-            tableGame: !summary && tableGame ? tableView(tableGame, viewerId) : null,
+            tableGame: !summary && tableGame ? tableView(tableGame, viewerId, openHands) : null,
         };
     }
 

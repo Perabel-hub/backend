@@ -10,6 +10,8 @@ const pick = (value: OptionValue, ...values: OptionValue[]): Spec => ({ values, 
 
 /** Who takes which seat (and with it the first turn or the team) when a match starts. */
 const seating = pick('seat', 'seat', 'random');
+/** Spectators see the hands of all players. The lobby applies it; the workers do not know it. */
+const openHands = flag(false);
 const duel: Specs = { seating, undo: flag(true) };
 
 /**
@@ -24,15 +26,15 @@ const SPECS: Record<GameType, Specs> = {
     chess: duel,
     othello: duel,
     yacht: { seating, rules: pick('yacht', 'yacht', 'yahtzee'), rolls: pick(3, 2, 3, 4), bonus: flag(true) },
-    skullking: { seating, rounds: pick(10, 5, 7, 10), scoring: pick('classic', 'classic', 'rascal'), expansion: flag(false) },
-    tichu: { seating, target: pick(1000, 300, 500, 1000), grand: flag(true) },
+    skullking: { seating, rounds: pick(10, 5, 7, 10), scoring: pick('classic', 'classic', 'rascal'), expansion: flag(false), openHands },
+    tichu: { seating, target: pick(1000, 300, 500, 1000), grand: flag(true), openHands },
     mahjong: {
         seating, length: pick('east', 'east', 'south'), start: pick(25000, 25000, 30000, 35000),
-        reds: flag(true), openTanyao: flag(true), bust: flag(true),
+        reds: flag(true), openTanyao: flag(true), bust: flag(true), openHands,
     },
     yutnori: { seating, pieces: pick(4, 2, 3, 4), teams: flag(false), backDo: flag(true), nak: flag(false) },
-    mighty: { seating, rounds: pick(5, 3, 5, 10), minBid: pick(13, 12, 13, 14), misdeal: flag(true) },
-    dixit: { seating, target: pick(30, 15, 20, 30), hand: pick(6, 5, 6, 7) },
+    mighty: { seating, rounds: pick(5, 3, 5, 10), minBid: pick(13, 12, 13, 14), misdeal: flag(true), openHands },
+    dixit: { seating, target: pick(30, 15, 20, 30), hand: pick(6, 5, 6, 7), openHands },
     quoridor: { seating, size: pick(9, 7, 9, 11), walls: pick(20, 12, 16, 20, 24) },
 };
 
