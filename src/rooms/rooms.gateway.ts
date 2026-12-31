@@ -596,11 +596,11 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
 
     /** Test bots fill empty seats. The server decides who may add them; the button in the lobby is only a shortcut. */
     @SubscribeMessage('room:bots')
-    addBots(@ConnectedSocket() client: Socket, @MessageBody() data?: { fill?: unknown }) {
+    addBots(@ConnectedSocket() client: Socket, @MessageBody() data?: { fill?: unknown; seat?: unknown }) {
         return this.action(client, code => {
             if (!this.auth.mayUseTestBots(client.data.userId as string))
                 throw new Error('관리자만 테스트 봇을 추가할 수 있어요.');
-            return this.roomsService.addBots(code, client.id, data?.fill === true);
+            return this.roomsService.addBots(code, client.id, data?.fill === true, data?.seat);
         }, true);
     }
 

@@ -58,8 +58,8 @@ export class RoomsService {
     }
 
 
-    addBots(code: string, actor: string, fill: boolean) {
-        return addBots(this.member(code, actor), actor, fill);
+    addBots(code: string, actor: string, fill: boolean, seat?: unknown) {
+        return addBots(this.member(code, actor), actor, fill, seat);
     }
 
     /** Lets the worker choose for a test bot at a table, as it does for a player who has left. */
