@@ -82,6 +82,8 @@ export async function boardLifecycle(request: GameRequest, dispatch: (request: G
     if (!go && !managedBoard(room)) return dispatch(request);
     const action = (request.data as { action?: unknown } | undefined)?.action;
     if (action === 'undoRequest' && room.gameOptions?.undo === false) throw new Error('이 방은 무르기를 허용하지 않아요.');
+    // Reversi always ends with a count of the discs, so the players cannot agree on a draw.
+    if (room.gameType === 'othello' && action === 'drawRequest') throw new Error('리버스에서는 무승부를 요청할 수 없어요.');
     if (go && (request.operation !== 'boardMove' ||
         (!room.boardGame?.drawRequest && !OFFERS.includes(String(action)))))
         return dispatch(request);
