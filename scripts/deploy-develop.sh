@@ -18,7 +18,6 @@ case "$repository" in
   Perabel-hub/perabel-mahjong) service=mahjong-server ;;
   Perabel-hub/perabel-yutnori) service=yutnori-server ;;
   Perabel-hub/perabel-mighty) service=mighty-server ;;
-  Perabel-hub/perabel-dixit) service=dixit-server ;;
   Perabel-hub/perabel-quoridor) service=quoridor-server ;;
   *) echo "Unknown repository" >&2; exit 1 ;;
 esac
@@ -73,7 +72,7 @@ checkout() {
 # First bootstrap clones all sibling develop repositories; subsequent deploys update only the tested repository.
 checkout "$service"
 for name in backend frontend gomoku-server go-server chess-server janggi-server othello-server \
-  yacht-server skullking-server tichu-server mahjong-server yutnori-server mighty-server dixit-server quoridor-server; do
+  yacht-server skullking-server tichu-server mahjong-server yutnori-server mighty-server quoridor-server; do
   [[ "$name" == "$service" ]] || checkout "$name"
 done
 token_file="$HOME/.config/perabel/game-core-token"
@@ -87,7 +86,7 @@ unset NATS_TOKEN COMPOSE_FILE COMPOSE_PROJECT_NAME
 compose=(docker compose --project-name perabel-develop --project-directory "$root/backend" --env-file "$PERABEL_DEVELOP_ENV_FILE" -f "$root/backend/docker-compose.develop.yaml")
 "${compose[@]}" config --quiet
 if [[ ! -f "$root/.initialized" || "$service" == backend ]]; then
-  "${compose[@]}" up -d --build --wait --wait-timeout 180
+  "${compose[@]}" up -d --build --remove-orphans --wait --wait-timeout 180
   touch "$root/.initialized"
 else
   "${compose[@]}" up -d --build --no-deps --wait --wait-timeout 180 "$service"

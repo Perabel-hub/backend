@@ -12,7 +12,7 @@ import type { GameRoom } from './room.types.js';
 import { Injectable, Optional } from '@nestjs/common';
 import { MaintenanceState } from './maintenance-state.js';
 import { expireTurn, forfeit } from './match-end.js';
-import { isOfferedGame, isTableGame, minPlayers, playerCounts } from '../games/catalog.js';
+import { isGameType, isTableGame, minPlayers, playerCounts } from '../games/catalog.js';
 import { GameTransport, type GameOperation, type GameRequest } from '../messaging/game-transport.js';
 import { randomInt } from 'node:crypto';
 import { nextSnowflakeId } from '../ids/snowflake.js';
@@ -314,7 +314,7 @@ export class RoomsService {
 
     create(name: string, hostId: string, maxPlayer: number, gameType: unknown = 'gomoku', settings: InitialSettings = {}, accountId = hostId): GameRoom {
         this.maintenance.assertOpen();
-        if (!isOfferedGame(gameType))
+        if (!isGameType(gameType))
             throw new Error('지원하지 않는 게임이에요.');
         if (maxPlayer < minPlayers(gameType))
             throw new Error(`이 게임은 정원이 ${minPlayers(gameType)}명 이상이어야 해요.`);
@@ -448,7 +448,7 @@ export class RoomsService {
         const room = this.member(roomCode, playerId);
         if (room.hostId !== playerId || room.status !== 'watting')
             throw new Error('대기방의 방장만 게임을 선택할 수 있어요.');
-        if (!isOfferedGame(gameType))
+        if (!isGameType(gameType))
             throw new Error('지원하지 않는 게임이에요.');
         if (room.gameType !== gameType) {
             room.gameType = gameType;

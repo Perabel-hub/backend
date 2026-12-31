@@ -65,8 +65,6 @@ jobs:
             branch: master
           - game: mighty
             branch: master
-          - game: dixit
-            branch: master
           - game: quoridor
             branch: master
     steps:
