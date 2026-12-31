@@ -239,7 +239,8 @@ export class BoardEngine {
         const side = g.players.indexOf(actor), other = 1 - side, wasFacing = g.type === 'janggi' && facingKings(g.board);
         if (g.type === 'chess') {
             const outcome = playChess(g, move);
-            if (outcome === 'win') this.finish(g, actor, '킹 포획 · 승리');
+            if (outcome === 'mate') this.finish(g, actor, '체크메이트 · 승리');
+            else if (outcome === 'capture') this.finish(g, actor, '킹 포획 · 승리');
             else if (outcome === 'draw') this.finish(g, null, '무승부');
             else g.turnId = g.players[other];
             return room;
