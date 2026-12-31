@@ -33,7 +33,7 @@ function setup(seconds = 60) {
 }
 describe('personal return after a match', () => {
     afterEach(() => vi.useRealTimers());
-    it('keeps the result until each member chooses to return, with no automatic reset', async () => {
+    it('keeps the result until each player chooses to return, with no automatic reset', async () => {
         vi.useFakeTimers();
         vi.setSystemTime(1000);
         const { room, gateway, actor, move } = setup();
@@ -51,9 +51,8 @@ describe('personal return after a match', () => {
         expect((await gateway.start(actor('a'))).success).toBe(false);
         await gateway.returnToRoom(actor('b'));
         expect(room.returnedIds).toEqual(['b']);
+        // The next match only waits for the players. Whoever only watched comes along.
         await gateway.returnToRoom(actor('a'));
-        expect(room.status).toBe('playing');
-        await gateway.returnToRoom(actor('watcher'));
         expect(room.status).toBe('watting');
         expect(room.gomoku).toBeNull();
         expect(room.returnedIds).toEqual([]);
@@ -79,7 +78,7 @@ describe('personal return after a match', () => {
         expect(room.gomoku!.phase).toBe('finished');
         gateway.onModuleDestroy();
     });
-    it('rejects early return and releases the next match when an unreturned member leaves', async () => {
+    it('rejects early return and releases the next match when an unreturned player leaves', async () => {
         vi.useFakeTimers();
         vi.setSystemTime(1000);
         const { service, room, gateway, actor, move } = setup();
@@ -90,9 +89,11 @@ describe('personal return after a match', () => {
                 await move(i * 2, 14);
         }
         service.returnToRoom(room.roomCode, 'a');
-        service.returnToRoom(room.roomCode, 'b');
-        service.leave(room.roomCode, 'watcher');
+        service.returnToRoom(room.roomCode, 'watcher');
+        expect(room.status).toBe('playing');
+        service.leave(room.roomCode, 'b');
         expect(room.status).toBe('watting');
+        service.changeRole(room.roomCode, 'watcher', 'player');
         await gateway.start(actor('a'));
         const id = room.gomoku!.id;
         await vi.advanceTimersByTimeAsync(5000);

@@ -3,6 +3,7 @@ import { defaultBoardSize, RoomSettings, type InitialSettings } from './room-set
 import { withDrawClock } from './draw-clock.js';
 import { RoomRecovery } from './room-recovery.js';
 import * as roster from './room-members.js';
+import { addBots, dropIdleBots, isBot, isHuman } from './bots.js';
 import { activeGame, commitGame, gameState } from './game-snapshot.js';
 import { capacity, syncSeats } from './room-seats.js';
 import { giveUpSeat, tableView } from '../games/table/table.js';
@@ -57,12 +58,21 @@ export class RoomsService {
     }
 
 
-    async gameCommand(code: string, actor: string, operation: GameOperation, data?: unknown) {
+    addBots(code: string, actor: string, fill: boolean, seat?: unknown) {
+        return addBots(this.member(code, actor), actor, fill, seat);
+    }
+
+    /** Lets the worker choose for a test bot at a table, as it does for a player who has left. */
+    playForBot(code: string, bot: string) {
+        return this.gameCommand(code, '', 'advance', undefined, bot);
+    }
+
+    async gameCommand(code: string, actor: string, operation: GameOperation, data?: unknown, bot?: string) {
         if (operation === 'start') this.maintenance.assertOpen();
         // Several players may answer at the same moment at a table, so their requests take turns.
         // Nothing may be awaited between the end of this loop and the next `inFlight.set`.
         if (isTableGame(this.findOne(code)?.gameType)) {
-            const key = `${code}:${actor}`;
+            const key = `${code}:${actor || bot || ''}`;
             if (this.waiting.has(key)) throw new Error('이전 게임 요청을 처리 중이에요.');
             this.waiting.add(key);
             while (this.inFlight.has(code)) await this.inFlight.get(code)!.catch(() => {});
@@ -78,7 +88,19 @@ export class RoomsService {
         // Chat and profile photos stay on the central server; omit them before cloning.
         const state = gameState(room);
         const snapshot = structuredClone({ ...state, chat: [], memberProfiles: {} });
+        // A match never waits for its spectators, so those who are away are left out of it.
+        // They lose their place only once the match has really started.
+        const away = operation === 'start' ? room.spectatorIds.filter(id => room.disconnected?.[id]) : [];
+        snapshot.spectatorIds = snapshot.spectatorIds.filter(id => !away.includes(id));
+        for (const id of away) delete snapshot.disconnected![id];
         if (operation === 'start' && room.gameOptions?.seating === 'random') shuffle(snapshot.players);
+        if (bot) {
+            const table = snapshot.tableGame;
+            if (table?.phase !== 'playing' || !table.turnIds.includes(bot)) throw new Error('봇의 차례가 아니에요.');
+            // The worker plays for absent seats as soon as their moment has come.
+            table.absent.push(bot);
+            table.wakeAt = 1;
+        }
         const request: GameRequest = { version: 1, gameType: room.gameType, operation, room: snapshot, actor, data };
         const before = JSON.stringify(state);
         const dispatch = (req: GameRequest) => this.transport.request(req);
@@ -90,14 +112,21 @@ export class RoomsService {
 
             if (this.findOne(code) !== room || before !== JSON.stringify(gameState(room)))
                 throw new Error('방 상태가 변경되었습니다. 다시 시도해 주세요.');
+            if (bot && updated.tableGame) {
+                const table = updated.tableGame;
+                table.absent = table.absent.filter(id => id !== bot);
+                if (table.turnIds.length && !table.turnIds.some(id => table.absent.includes(id))) table.wakeAt = table.endsAt;
+            }
             commitGame(room, updated, operation);
             if (operation === 'start') {
                 room.players = [...snapshot.players];
                 room.gomokuSeats = undefined;
                 syncSeats(room);
+                for (const id of away) this.leave(code, id);
                 // Clients from before this step never report, so the one who starts says that the others can.
-                if ((data as { together?: unknown } | undefined)?.together === true) {
-                    room.loading = { playerIds: [...room.players], until: Date.now() + LOADING_MS };
+                const people = room.players.filter(isHuman);
+                if (people.length && (data as { together?: unknown } | undefined)?.together === true) {
+                    room.loading = { playerIds: people, until: Date.now() + LOADING_MS };
                     this.recovery.pause(room);
                 }
             }
@@ -162,9 +191,12 @@ export class RoomsService {
         return room.status === 'playing' && activeGame(room)?.phase === 'finished';
     }
 
+    /** The room is open for the next match once its players are back. Spectators come along. */
     private reconcileReturns(room: GameRoom) {
+        const people = room.players.filter(isHuman);
+        const awaited = people.length ? people : room.spectatorIds;
         if (this.isFinished(room) &&
-            this.members(room).every((id) => room.returnedIds?.includes(id)))
+            awaited.every((id) => room.returnedIds?.includes(id)))
             return this.clearGame(room);
         return room;
     }
@@ -200,7 +232,7 @@ export class RoomsService {
     }
 
     configureRoom(roomCode: string, actor: string, value: unknown) {
-        return this.settings.configure(this.member(roomCode, actor), actor, value);
+        return dropIdleBots(this.settings.configure(this.member(roomCode, actor), actor, value));
     }
 
 
@@ -222,15 +254,20 @@ export class RoomsService {
     }
 
     changeRole(roomCode: string, actor: string, role: unknown, target: unknown = actor, seat?: unknown) {
-        return roster.changeRole(this.member(roomCode, actor), actor, role, target, seat);
+        return dropIdleBots(roster.changeRole(this.member(roomCode, actor), actor, role, target, seat));
     }
 
     changeSeat(roomCode: string, actor: string, seat: unknown, target: unknown = actor) {
         return roster.changeSeat(this.member(roomCode, actor), actor, seat, target);
     }
 
+    swapMembers(roomCode: string, actor: string, ids: unknown) {
+        return dropIdleBots(roster.swapMembers(this.member(roomCode, actor), actor, ids));
+    }
+
     transferHost(roomCode: string, actor: string, target: unknown) {
         const room = this.hostTarget(roomCode, actor, target);
+        if (isBot(target as string)) throw new Error('봇에게는 방장을 넘길 수 없어요.');
         room.hostId = target as string;
         return room;
     }
@@ -329,14 +366,16 @@ export class RoomsService {
         room.players = room.players.filter((id) => id !== playerId);
         syncSeats(room);
         room.readyPlayerIds = room.readyPlayerIds.filter((id) => id !== playerId);
-        if (this.members(room).length === 0) {
+        // Bots do not keep a room open.
+        const people = this.members(room).filter(isHuman);
+        if (people.length === 0) {
             this.settings.remove(roomCode);
             this.kickedAccounts.delete(roomCode);
             this.rooms.delete(roomCode);
             return null;
         }
         if (room.hostId === playerId) {
-            room.hostId = this.members(room)[0];
+            room.hostId = people[0];
         }
         forfeit(room, playerId);
         if (this.isFinished(room)) this.endLoading(room);
@@ -397,7 +436,7 @@ export class RoomsService {
             room.tableGame = null;
         }
         syncSeats(room);
-        return room;
+        return dropIdleBots(room);
     }
 
     private clearGame(room: GameRoom) {
