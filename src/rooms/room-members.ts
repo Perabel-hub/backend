@@ -76,7 +76,7 @@ export function members(room: GameRoom) {
     return [...room.players, ...room.spectatorIds];
 }
 
-const isSeat = (room: GameRoom, seat: unknown): seat is number =>
+export const isSeat = (room: GameRoom, seat: unknown): seat is number =>
     Number.isInteger(seat) && Number(seat) >= 1 && Number(seat) <= capacity(room);
 
 export function changeRole(room: GameRoom, actor: string, role: unknown, target: unknown = actor, seat?: unknown) {

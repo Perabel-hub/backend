@@ -40,6 +40,19 @@ test('filling stops at a number of players the game can start with', () => {
   assert.throws(() => service.addBots(room.roomCode, 'guest', false), /방장/);
 });
 
+test('a bot takes the empty seat that was chosen for it', () => {
+  const service = new RoomsService({});
+  const room = service.create('room', 'host', 8, 'skullking'), code = room.roomCode;
+  service.addBots(code, 'host', false, 5);
+  assert.equal(room.gomokuSeats.findIndex(id => id && isBot(id)), 4);
+  assert.deepEqual(room.players, room.gomokuSeats.filter(Boolean));
+  for (const seat of [1, 5, 0, 9, 1.5, '2', null])
+    assert.throws(() => service.addBots(code, 'host', false, seat), /빈자리/);
+  assert.equal(room.players.length, 2);
+  service.addBots(code, 'host', true);
+  assert.ok(room.gomokuSeats.every(Boolean));
+});
+
 test('bots never host, watch or keep a room open', () => {
   const service = new RoomsService({});
   const room = service.create('room', 'host', 5, 'mighty'), code = room.roomCode;
