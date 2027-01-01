@@ -36,6 +36,6 @@ export function giveUpSeat(game: TableState, id: string) {
         phase: 'finished', stage: 'finished', step: game.step + 1, turnIds: [], turnHidden: undefined,
         endsAt: undefined, wakeAt: undefined, finishedAt: Date.now(),
         winnerIds: game.players.filter((_, seat) => sides.has(side(seat))),
-        result: '다른 참가자가 모두 나가 승리',
+        result: sides.size ? '다른 참가자가 모두 나가 승리' : '참가자가 나가 게임이 끝났어요.',
     });
 }
