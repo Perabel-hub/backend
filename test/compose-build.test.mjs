@@ -17,7 +17,8 @@ test('central Compose uses an environment-backed build-only secret', () => {
   assert.doesNotMatch(compose, /file:.*game-core-token/);
   assert.equal((compose.match(/secrets: \[game_core_token\]/g) || []).length, GAME_TYPES.length);
   for (const game of GAME_TYPES) assert.match(compose, new RegExp(`context: \\.\\./${game}-server\\n`));
-  assert.match(workflow, /bash scripts\/compose-build\.sh up -d --build/);
+  assert.match(workflow, /source "\$HOME\/backend\/scripts\/roll\.sh"/);
+  assert.doesNotMatch(workflow, /--remove-orphans/);
 });
 
 function run(t, { fileToken, envToken, alternate = false } = {}) {

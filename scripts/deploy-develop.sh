@@ -85,10 +85,18 @@ fi
 unset NATS_TOKEN COMPOSE_FILE COMPOSE_PROJECT_NAME
 compose=(docker compose --project-name perabel-develop --project-directory "$root/backend" --env-file "$PERABEL_DEVELOP_ENV_FILE" -f "$root/backend/docker-compose.develop.yaml")
 "${compose[@]}" config --quiet
-if [[ ! -f "$root/.initialized" || "$service" == backend ]]; then
-  "${compose[@]}" up -d --build --remove-orphans --wait --wait-timeout 180
+stage=develop
+if [[ ! -f "$root/.initialized" ]]; then
+  # Bring up dependencies only. Never rebuild the running stack for an API release.
+  mapfile -t workers < <("${compose[@]}" config --services | grep -- '-server$')
+  "${compose[@]}" up -d --build --no-recreate --wait --wait-timeout 180 mongo nats "${workers[@]}"
   touch "$root/.initialized"
-else
-  "${compose[@]}" up -d --build --no-deps --wait --wait-timeout 180 "$service"
 fi
+case "$service" in
+  backend|frontend)
+    compose+=(-f "$root/backend/rolling.develop.yaml")
+    source "$root/backend/scripts/roll.sh"
+    ;;
+  *) "${compose[@]}" up -d --build --no-deps --wait --wait-timeout 180 "$service" ;;
+esac
 "${compose[@]}" ps

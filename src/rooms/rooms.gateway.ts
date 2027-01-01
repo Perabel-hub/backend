@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import type { GameOperation } from '../messaging/game-transport.js';
 import { ConnectedSocket, OnGatewayInit, MessageBody, OnGatewayDisconnect, OnGatewayConnection, SubscribeMessage, WebSocketGateway, WebSocketServer, } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
@@ -108,6 +109,11 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
         this.sessions.afterInit(server);
         this.maintenanceTimer = setInterval(() => {
             if (this.shuttingDown || this.maintenanceTickPending || this.roomsService.maintenance.snapshot().mode === 'normal') return;
+            if (process.env.RELEASE_SLOT) {
+                try {
+                    if (JSON.parse(readFileSync('/state/routes.json', 'utf8')).live !== process.env.RELEASE_SLOT) return;
+                } catch { return; }
+            }
             this.maintenanceTickPending = true;
             void this.queueMaintenance(() => this.sweepMaintenance()).catch(error => this.logger.error('Maintenance sweep failed', error)).finally(() => { this.maintenanceTickPending = false; });
         }, 1000);
