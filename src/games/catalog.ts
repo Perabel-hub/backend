@@ -18,6 +18,7 @@ export const PLAYER_COUNTS = {
     2
   ],
   "yacht": [
+    1,
     2,
     3,
     4,

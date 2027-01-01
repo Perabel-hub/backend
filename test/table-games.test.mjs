@@ -291,3 +291,14 @@ test('undo can be switched off for board games', async () => {
       { id: room.boardGame.id, moveNumber: 0, action: 'undoRequest' }), /무르기를 허용하지/);
   }
 });
+
+test('yacht can be played alone, and nobody wins when the only player leaves', async () => {
+  const { service, room, start, code } = setup({ gameType: 'yacht', maxPlayer: 2, players: ['a'] });
+  await start();
+  assert.deepEqual(room.tableGame.players, ['a']);
+  service.join(code, 'watcher');
+  service.leave(code, 'a');
+  assert.equal(room.tableGame.phase, 'finished');
+  assert.deepEqual(room.tableGame.winnerIds, []);
+  assert.equal(room.tableGame.result, '참가자가 나가 게임이 끝났어요.');
+});
