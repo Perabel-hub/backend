@@ -52,6 +52,11 @@ jobs:
       cancel-in-progress: false
 
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build the image here, never on the VM
+        run: docker build --provenance=false -t "perabel-backend:master-$GITHUB_SHA" .
       - name: Configure SSH
         env:
           SSH_PRIVATE_KEY: ${{ secrets.GCP_SSH_KEY }}
@@ -64,6 +69,15 @@ jobs:
           printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
 
+      - name: Send the image to the VM
+        env:
+          GCP_HOST: ${{ secrets.GCP_HOST }}
+          GCP_USER: ${{ secrets.GCP_USER }}
+        run: |
+          set -euo pipefail
+          docker save "perabel-backend:master-$GITHUB_SHA" | gzip -1 |
+            ssh -i ~/.ssh/id_ed25519 -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new \
+              -o ServerAliveInterval=30 "$GCP_USER@$GCP_HOST" 'docker load'
       - name: Deploy on GCP
         env:
           GCP_HOST: ${{ secrets.GCP_HOST }}
@@ -77,6 +91,10 @@ jobs:
               "$GCP_USER@$GCP_HOST" "bash -se -- $DEPLOY_SHA" <<'EOF'
             set -euo pipefail
             commit="$1"
+
+            # The image built for this commit. Its own tag goes away whatever the outcome.
+            image="perabel-backend:master-$commit"
+            trap 'docker image rm "$image" >/dev/null 2>&1 || true' EXIT
 
             # Share the VM deployment lock with every game repository.
             exec 9>"$HOME/.perabel-deploy.lock"
@@ -95,6 +113,7 @@ jobs:
             stage=master
             service=backend
             compose=(docker compose -f docker-compose.yaml -f rolling.yaml)
+            docker tag "$image" perabel-backend:master
             source "$HOME/backend/scripts/roll.sh"
 
             docker compose ps
@@ -121,20 +140,35 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Deploy tested develop commit
+      - name: Build the image here, never on the VM
+        run: docker build --provenance=false -t "perabel-backend:develop-$GITHUB_SHA" .
+      - name: Configure SSH
         env:
           SSH_PRIVATE_KEY: ${{ secrets.GCP_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          : "${SSH_PRIVATE_KEY:?Set GCP_SSH_KEY}"
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
+      - name: Send the image to the VM
+        env:
+          GCP_HOST: ${{ secrets.GCP_HOST }}
+          GCP_USER: ${{ secrets.GCP_USER }}
+        run: |
+          set -euo pipefail
+          docker save "perabel-backend:develop-$GITHUB_SHA" | gzip -1 |
+            ssh -i ~/.ssh/id_ed25519 -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new \
+              -o ServerAliveInterval=30 "$GCP_USER@$GCP_HOST" 'docker load'
+      - name: Deploy tested develop commit
+        env:
           GCP_HOST: ${{ secrets.GCP_HOST }}
           GCP_USER: ${{ secrets.GCP_USER }}
           DEPLOY_SHA: ${{ github.sha }}
           DEPLOY_REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
-          : "${SSH_PRIVATE_KEY:?Set GCP_SSH_KEY}"
           : "${GCP_HOST:?Set GCP_HOST}"
           : "${GCP_USER:?Set GCP_USER}"
-          umask 077
-          mkdir -p ~/.ssh
-          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
           remote=$(printf 'bash -se -- %q %q' "$DEPLOY_SHA" "$DEPLOY_REPOSITORY")
           ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new "$GCP_USER@$GCP_HOST" "$remote" < scripts/deploy-develop.sh
