@@ -33,7 +33,7 @@ function setup({ gameType = 'skullking', players = ['a', 'b', 'c'], maxPlayer = 
     },
   };
   const service = new RoomsService(transport);
-  const room = service.create('table', players[0], maxPlayer, gameType, { gameOptions: options });
+  const room = service.create('table', players[0], maxPlayer, gameType, { gameOptions: { seating: 'seat', ...options } });
   for (const id of players.slice(1)) service.join(room.roomCode, id);
   return { service, room, requests, code: room.roomCode, start: () => service.gameCommand(room.roomCode, players[0], 'start') };
 }
@@ -83,8 +83,8 @@ test('seats follow the game and the size of the room', () => {
 
 test('changing options keeps the others and never breaks the room', () => {
   const { service, room, code } = setup({ options: { rounds: 7 } });
-  service.configureRoom(code, 'a', { name: 'x', maxPlayers: 8, gameOptions: { scoring: 'rascal', turnSeconds: 90 } });
-  assert.deepEqual(room.gameOptions, { seating: 'seat', rounds: 7, scoring: 'rascal', expansion: false, openHands: false, turnSeconds: 90 });
+  service.configureRoom(code, 'a', { name: 'x', maxPlayers: 8, gameOptions: { seating: 'seat', scoring: 'rascal', turnSeconds: 90 } });
+  assert.deepEqual(room.gameOptions, { seating: 'seat', rounds: 7, expansion: false, openHands: false, turnSeconds: 90 });
   assert.throws(() => service.configureRoom(code, 'a', { name: 'y', maxPlayers: 8, gameOptions: { rounds: 9 } }));
   assert.equal(room.name, 'x');
   service.configureRoom(code, 'a', { name: 'x', maxPlayers: 3 });
@@ -208,6 +208,13 @@ test('only an allowed number of players can start', async () => {
   await assert.rejects(start(), /2, 4명/);
   service.changeRole(code, 'c', 'spectator');
   await start();
+});
+
+test('Skull King seats its players at random unless the host wants something else', () => {
+  for (const type of GAME_TYPES) assert.equal(readGameOptions(type).seating, type === 'skullking' ? 'random' : 'seat');
+  assert.equal(readGameOptions('skullking', { seating: 'seat' }).seating, 'seat');
+  // An older page may still send the scoring that is gone.
+  assert.equal('scoring' in readGameOptions('skullking', { scoring: 'rascal' }), false);
 });
 
 test('random seating keeps the same players', async () => {
