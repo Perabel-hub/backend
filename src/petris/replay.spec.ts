@@ -78,6 +78,19 @@ describe("records of games", () => {
     while (!state.over) { at += 80; state = fall(advanceClock(state, at / 100)); record += "G28"; }
     expect(replay(5, "marathon", record)).toEqual(state);
   });
+  it("charge a late fall once, however often the player moves meanwhile", () => {
+    let state = newGame(5), record = "", at = 0;
+    while (!state.over) {
+      at += 110;
+      state = advanceClock(state, at / 100);
+      const left = play(state, "left"), back = play(left, "right");
+      const moved = left !== state && back !== left;
+      if (moved) state = back;
+      state = fall(state);
+      record += moved ? "L32R0G0" : "G32";
+    }
+    expect(replay(5, "marathon", record)).toEqual(state);
+  });
 });
 // The frontend checks the same numbers in tests/play-games.test.mjs. When they change, so must RULES on both sides.
 const GOLDEN = [6376, 22, 70];

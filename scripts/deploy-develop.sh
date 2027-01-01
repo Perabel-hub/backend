@@ -24,14 +24,10 @@ esac
 root="$HOME/perabel-develop"
 export PERABEL_DEVELOP_ENV_FILE="$HOME/.config/perabel/develop.env"
 [[ ! -L "$root" && ! -L "$PERABEL_DEVELOP_ENV_FILE" ]] || { echo "Symlinks are not allowed." >&2; exit 1; }
-case "$service" in
-  backend|frontend)
-    # Built by GitHub Actions and loaded before this script runs. The VM never builds these two.
-    image="perabel-$service:develop-$commit"
-    docker image inspect "$image" >/dev/null || { echo "Missing $image: run the deployment workflow." >&2; exit 1; }
-    trap 'docker image rm "$image" >/dev/null 2>&1 || true' EXIT
-    ;;
-esac
+# Built by GitHub Actions and loaded before this script runs. Deployments never build on the VM.
+image="perabel-${service%-server}:develop-$commit"
+docker image inspect "$image" >/dev/null || { echo "Missing $image: rerun the deployment workflow." >&2; exit 1; }
+trap 'docker image rm "$image" >/dev/null 2>&1 || true' EXIT
 mkdir -p "$root"
 exec 9>"$HOME/.perabel-deploy.lock"
 flock -w 900 9
@@ -106,6 +102,10 @@ case "$service" in
     docker tag "$image" "perabel-$service:develop"
     source "$root/backend/scripts/roll.sh"
     ;;
-  *) "${compose[@]}" up -d --build --no-deps --wait --wait-timeout 180 "$service" ;;
+  *)
+    # Compose's own name for an image that it would otherwise build.
+    docker tag "$image" "perabel-develop-$service"
+    "${compose[@]}" up -d --no-build --no-deps --wait --wait-timeout 180 "$service"
+    ;;
 esac
 "${compose[@]}" ps
