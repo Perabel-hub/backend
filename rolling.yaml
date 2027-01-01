@@ -20,9 +20,12 @@ services:
       file: docker-compose.yaml
       service: backend
     ports: !reset []
+    networks: [default, cache]
     volumes:
       - backend-routing:/state:ro
+      - room-journal:/app/rooms
     environment:
+      ROOM_DIRECTORY: ${ROOM_DIRECTORY:-0}
       RELEASE_SLOT: a
       SNOWFLAKE_WORKER_ID: '201'
   backend-b:
@@ -30,9 +33,12 @@ services:
       file: docker-compose.yaml
       service: backend
     ports: !reset []
+    networks: [default, cache]
     volumes:
       - backend-routing:/state:ro
+      - room-journal:/app/rooms
     environment:
+      ROOM_DIRECTORY: ${ROOM_DIRECTORY:-0}
       RELEASE_SLOT: b
       SNOWFLAKE_WORKER_ID: '202'
   backend-c:
@@ -40,12 +46,16 @@ services:
       file: docker-compose.yaml
       service: backend
     ports: !reset []
+    networks: [default, cache]
     volumes:
       - backend-routing:/state:ro
+      - room-journal:/app/rooms
     environment:
+      ROOM_DIRECTORY: ${ROOM_DIRECTORY:-0}
       RELEASE_SLOT: c
       SNOWFLAKE_WORKER_ID: '203'
 volumes:
+  room-journal:
   backend-routing:
 networks:
   cache:

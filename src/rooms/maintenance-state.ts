@@ -20,16 +20,25 @@ export class MaintenanceState implements OnModuleInit {
             this.updatedAt = saved.updatedAt;
         }
     }
-    snapshot() { return { mode: this.mode, updatedAt: this.updatedAt }; }
+    shared?: { mode(): StoredState | undefined; setMode(value: unknown): void };
+    snapshot() {
+        const shared = this.shared?.mode();
+        if (shared && shared.updatedAt >= this.updatedAt) {
+            this.mode = shared.mode;
+            this.updatedAt = shared.updatedAt;
+        }
+        return { mode: this.mode, updatedAt: this.updatedAt };
+    }
     async set(mode: MaintenanceMode) {
-        if (mode === this.mode) return this.snapshot();
+        if (mode === this.snapshot().mode) return this.snapshot();
         const updatedAt = Date.now();
         await this.collection()?.updateOne({ _id: 'maintenance' }, { $set: { mode, updatedAt } }, { upsert: true });
         this.mode = mode;
         this.updatedAt = updatedAt;
+        this.shared?.setMode({ mode, updatedAt });
         return this.snapshot();
     }
     assertOpen() {
-        if (this.mode !== 'normal') throw new Error('서버 점검 준비 중입니다. 새로운 방 생성과 게임 시작은 잠시 후 이용해 주세요.');
+        if (this.snapshot().mode !== 'normal') throw new Error('서버 점검 준비 중입니다. 새로운 방 생성과 게임 시작은 잠시 후 이용해 주세요.');
     }
 }

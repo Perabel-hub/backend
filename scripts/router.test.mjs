@@ -79,3 +79,35 @@ test('cache reader tolerates a fragmented reply and one offline node',async t=>{
   })))
   assert.equal(await Promise.any([cache('127.0.0.1',null,1),cache('127.0.0.1',null,+address.split(':')[1])]),'{}')
 })
+
+test('v2 keeps occupied slots routable while new sockets and admin switch immediately', async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'directory-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  const hosts={}, idle={a:false,b:true,c:true}
+  for(const slot of Object.keys(idle)) {
+    hosts[slot]=await listen(t,createServer((req,res)=>{
+      if(req.url==='/_perabel/runtime') return res.end(JSON.stringify({
+        protocol:2,idle:idle[slot],rooms:idle[slot]?0:1,playing:0,mode:'normal'
+      }))
+      res.end(slot)
+    }))
+  }
+  const app=router({file:join(dir,'routes'),kind:'backend',target:s=>hosts[s],nodes:[]})
+  const address='http://'+await listen(t,app.server)
+  const control='http://'+await listen(t,app.control)
+  const read=async path=>(await fetch(address+path)).text()
+  const activate=s=>fetch(control+'/activate/'+s,{method:'POST'})
+  assert.equal((await activate('b')).status,200)
+  assert.equal(await read('/socket.io/?transport=polling'),'b')
+  assert.equal(await read('/socket.io/?sid=a_existing&transport=polling'),'a')
+  assert.equal(await read('/socket.io/?owner=a'),'a')
+  assert.equal(await read('/admin/overview'),'b')
+  idle.b=false
+  assert.equal((await activate('c')).status,200)
+  assert.equal((await fetch(control+'/next')).status,503)
+  idle.a=true
+  await app.tick()
+  assert.equal(await (await fetch(control+'/next')).text(),'a')
+  assert.equal(await read('/socket.io/?owner=a'),'c')
+  assert.equal(await read('/socket.io/?owner=b'),'b')
+})
