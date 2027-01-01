@@ -24,17 +24,19 @@ describe('server-authoritative board games', () => {
         service.start(room.roomCode, 'a');
         expect(room.boardGame!.id).not.toBe(g.id);
     });
-    it('chess allows an exposed king until it is captured', () => {
+    it('chess ends at a checkmate, and an ignored check costs the king', () => {
         const { room, g, engine } = match('chess');
         expect(g.legalMoves).toHaveLength(20);
         expect(() => engine.move(room, 'a', { id: g.id, moveNumber: 0, from: 60, to: 44 })).toThrow();
         for (const [actor, from, to] of [['a', 53, 45], ['b', 12, 28], ['a', 54, 38], ['b', 3, 39]] as const)
             engine.move(room, actor, { id: g.id, moveNumber: g.moves.length, from, to });
-        expect(g.phase).toBe('playing');
-        engine.move(room, 'a', { id: g.id, moveNumber: 4, from: 48, to: 40 });
-        engine.move(room, 'b', { id: g.id, moveNumber: 5, from: 39, to: 60 });
-        expect(g.phase).toBe('finished');
-        expect(g.winnerId).toBe('b');
+        expect(g).toMatchObject({ phase: 'finished', winnerId: 'b', result: '체크메이트 · 승리' });
+        const open = match('chess');
+        for (const [actor, from, to] of [['a', 52, 36], ['b', 13, 21], ['a', 59, 31], ['b', 8, 16]] as const)
+            open.engine.move(open.room, actor, { id: open.g.id, moveNumber: open.g.moves.length, from, to });
+        expect(open.g.phase).toBe('playing');
+        open.engine.move(open.room, 'a', { id: open.g.id, moveNumber: 4, from: 31, to: 4 });
+        expect(open.g).toMatchObject({ phase: 'finished', winnerId: 'a', result: '킹 포획 · 승리' });
     });
     it('othello flips only bracketed stones, rejects stale commands and automatically passes blocked turns', () => {
         const { room, g, engine } = match('othello');

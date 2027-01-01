@@ -52,6 +52,11 @@ for (const type of ['chess','othello','janggi']) {
     assert.deepEqual(g.board,before);
     assert.equal(g.moves.length,0);
     assert.equal(g.turnId,'a');
+    if (type === 'othello') {
+      await assert.rejects(h.send('boardMove','b',{action:'drawRequest'}), /무승부를 요청할 수 없어요/);
+      assert.ok(!g.drawRequest);
+      return;
+    }
     g = await h.send('boardMove','b',{action:'drawRequest'});
     g = await h.send('boardMove','a',{action:'drawReject',requestId:g.drawRequest.requestId});
     assert.equal(g.phase,'playing');

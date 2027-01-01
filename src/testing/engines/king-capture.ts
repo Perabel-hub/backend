@@ -1,6 +1,7 @@
 import type { BoardMove, BoardState } from '../../games/board/board.types.js';
 
-// King capture variant. Attacked squares do not restrict movement, even for kings.
+// Attacked squares do not restrict movement, even for kings: a king that is left in danger can be taken.
+// A checkmate ends the match at once.
 const straight = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 const diagonal = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
 const all = [...straight, ...diagonal];
@@ -54,6 +55,33 @@ export function chessMoves(board: string[], first: boolean, rights: string, ep: 
     return moves;
 }
 
+/** Puts a move on the board, with castling, a pawn taken in passing and promotion. */
+function place(board: string[], { from, to, promotion }: BoardMove) {
+    const piece = board[from!], first = white(piece), kind = piece.toLowerCase();
+    if (kind === 'p' && !board[to!] && from! % 8 !== to! % 8) board[to! + (first ? 8 : -8)] = '';
+    if (castles(piece, from!, to!)) {
+        const rook = to! > from! ? from! + 3 : from! - 4;
+        board[(from! + to!) / 2] = board[rook];
+        board[rook] = '';
+    }
+    board[from!] = '';
+    board[to!] = promotion ? (first ? promotion.toUpperCase() : promotion) : piece;
+}
+const castles = (piece: string, from: number, to: number) => piece.toLowerCase() === 'k' && Math.abs(to - from) === 2;
+const attacked = (board: string[], first: boolean) =>
+    chessMoves(board, !first, '-', '-').some(({ to }) => board[to!] === (first ? 'K' : 'k'));
+
+/** The king is attacked and no move saves it. Castling is no way out of a check, taking the other king is. */
+function checkmate({ board, legalMoves }: BoardState, first: boolean) {
+    return attacked(board, first) && !legalMoves.some(move => {
+        if (board[move.to!].toLowerCase() === 'k') return true;
+        if (castles(board[move.from!], move.from!, move.to!)) return false;
+        const next = [...board];
+        place(next, move);
+        return !attacked(next, first);
+    });
+}
+
 // Keep the old FEN snapshot contract so undo restores castling, en passant and the draw clock.
 function updatePosition(g: BoardState, first: boolean, rights: string, ep: string, halfmoves: number) {
     const ranks = Array.from({ length: 8 }, (_, i) =>
@@ -73,7 +101,7 @@ export function startChess(g: BoardState) {
     updatePosition(g, true, 'KQkq', '-', 0);
 }
 
-export function playChess(g: BoardState, move: BoardMove): 'win' | 'draw' | 'playing' {
+export function playChess(g: BoardState, move: BoardMove): 'capture' | 'mate' | 'draw' | 'playing' {
     const from = move.from!, to = move.to!;
     const board = g.board, piece = board[from], target = board[to];
     const first = white(piece), pawn = piece.toLowerCase() === 'p';
@@ -82,14 +110,7 @@ export function playChess(g: BoardState, move: BoardMove): 'win' | 'draw' | 'pla
         const corner = rooks[right as keyof typeof rooks];
         return right !== '-' && from !== corner && to !== corner && from !== (white(right) ? 60 : 4);
     }).join('');
-    if (pawn && !target && from % 8 !== to % 8) board[to + (first ? 8 : -8)] = '';
-    if (piece.toLowerCase() === 'k' && Math.abs(to - from) === 2) {
-        const rook = to > from ? from + 3 : from - 4;
-        board[(from + to) / 2] = board[rook];
-        board[rook] = '';
-    }
-    board[from] = '';
-    board[to] = move.promotion ? (first ? move.promotion.toUpperCase() : move.promotion) : piece;
+    place(board, move);
     g.moves.push(move);
 
     let ep = '-';
@@ -99,6 +120,7 @@ export function playChess(g: BoardState, move: BoardMove): 'win' | 'draw' | 'pla
         if (adjacent) ep = square((from + to) / 2);
     }
     const draw = updatePosition(g, !first, rights, ep, pawn || target ? 0 : Number(clock) + 1);
-    if (target.toLowerCase() === 'k') return 'win';
+    if (target.toLowerCase() === 'k') return 'capture';
+    if (checkmate(g, !first)) return 'mate';
     return draw ? 'draw' : 'playing';
 }

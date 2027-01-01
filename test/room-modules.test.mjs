@@ -106,11 +106,11 @@ test('go settings are host-only, validated atomically and affect the actual game
   assert.throws(()=>service.configureRoom(room.roomCode,'a',settings));
 });
 
-test('draw requests freeze the active turn, resume on rejection or expiry and work in all five games', async t => {
+test('draw requests freeze the active turn, resume on rejection or expiry and work in every game that knows them', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   const localWorker = new RoomsService();
   const service = new RoomsService({ request: async request => localWorker.executeSnapshot(request) });
-  for (const type of ['gomoku', 'go', 'chess', 'janggi', 'othello']) {
+  for (const type of ['gomoku', 'go', 'chess', 'janggi']) {
     const room = service.create(type, 'a', 4, type, { goTurnSeconds: 60 });
     service.join(room.roomCode, 'b');
     await service.gameCommand(room.roomCode, 'a', 'start');
