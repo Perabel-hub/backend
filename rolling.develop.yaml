@@ -1,0 +1,87 @@
+services:
+  backend: !override
+    image: node:24-bookworm-slim
+    user: "0:0"
+    init: true
+    restart: unless-stopped
+    command: [node, /router/router.mjs]
+    environment:
+      KIND: backend
+    volumes:
+      - ./scripts:/router:ro
+      - backend-routing:/state
+    ports: ['127.0.0.1:3101:3001']
+    networks: [default, cache]
+  backend-a:
+    extends:
+      file: docker-compose.develop.yaml
+      service: backend
+    ports: !reset []
+    volumes:
+      - backend-routing:/state:ro
+    environment:
+      RELEASE_SLOT: a
+      SNOWFLAKE_WORKER_ID: '101'
+  backend-b:
+    extends:
+      file: docker-compose.develop.yaml
+      service: backend
+    ports: !reset []
+    volumes:
+      - backend-routing:/state:ro
+    environment:
+      RELEASE_SLOT: b
+      SNOWFLAKE_WORKER_ID: '102'
+  backend-c:
+    extends:
+      file: docker-compose.develop.yaml
+      service: backend
+    ports: !reset []
+    volumes:
+      - backend-routing:/state:ro
+    environment:
+      RELEASE_SLOT: c
+      SNOWFLAKE_WORKER_ID: '103'
+  frontend: !override
+    image: node:24-bookworm-slim
+    user: "0:0"
+    init: true
+    restart: unless-stopped
+    command: [node, /router/router.mjs]
+    environment:
+      KIND: frontend
+    volumes:
+      - ./scripts:/router:ro
+      - frontend-routing:/state
+    ports: ['127.0.0.1:3100:3000']
+  frontend-a:
+    extends:
+      file: docker-compose.develop.yaml
+      service: frontend
+    ports: !reset []
+    build:
+      args:
+        DEPLOYMENT_VERSION: ${DEPLOYMENT_VERSION:-}
+  frontend-b:
+    extends:
+      file: docker-compose.develop.yaml
+      service: frontend
+    ports: !reset []
+    build:
+      args:
+        DEPLOYMENT_VERSION: ${DEPLOYMENT_VERSION:-}
+  frontend-c:
+    extends:
+      file: docker-compose.develop.yaml
+      service: frontend
+    ports: !reset []
+    build:
+      args:
+        DEPLOYMENT_VERSION: ${DEPLOYMENT_VERSION:-}
+volumes:
+  backend-routing:
+  frontend-routing:
+networks:
+  cache:
+    external: true
+    name: perabel-develop-cache

@@ -1,0 +1,53 @@
+services:
+  backend: !override
+    image: node:24-bookworm-slim
+    user: "0:0"
+    init: true
+    restart: unless-stopped
+    command: [node, /router/router.mjs]
+    environment:
+      KIND: backend
+    volumes:
+      - ./scripts:/router:ro
+      - backend-routing:/state
+    ports:
+      - '${BACKEND_SERVER_PORT:-3001}:3001'
+      # Temporary compatibility for installations still proxying game.perabel.net to :3002.
+      - '${GAME_SERVER_PORT:-3002}:3001'
+    networks: [default, cache]
+  backend-a:
+    extends:
+      file: docker-compose.yaml
+      service: backend
+    ports: !reset []
+    volumes:
+      - backend-routing:/state:ro
+    environment:
+      RELEASE_SLOT: a
+      SNOWFLAKE_WORKER_ID: '201'
+  backend-b:
+    extends:
+      file: docker-compose.yaml
+      service: backend
+    ports: !reset []
+    volumes:
+      - backend-routing:/state:ro
+    environment:
+      RELEASE_SLOT: b
+      SNOWFLAKE_WORKER_ID: '202'
+  backend-c:
+    extends:
+      file: docker-compose.yaml
+      service: backend
+    ports: !reset []
+    volumes:
+      - backend-routing:/state:ro
+    environment:
+      RELEASE_SLOT: c
+      SNOWFLAKE_WORKER_ID: '203'
+volumes:
+  backend-routing:
+networks:
+  cache:
+    external: true
+    name: perabel-master-cache

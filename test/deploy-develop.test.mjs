@@ -23,18 +23,32 @@ case "$*" in
   *rev-parse*) echo ${sha} ;;
 esac
 `);
-  writeFileSync(join(bin, 'docker'), '#!/usr/bin/env bash\necho "$*" >> "$HOME/docker.log"\n');
+  const scripts = join(home, 'perabel-develop', 'backend', 'scripts');
+  mkdirSync(scripts, {recursive:true});
+  mkdirSync(join(scripts, '..', '.git'));
+  writeFileSync(join(scripts, 'roll.sh'), readFileSync(new URL('../scripts/roll.sh',import.meta.url)));
+  writeFileSync(join(bin, 'docker'), `#!/usr/bin/env bash
+echo "$*" >> "$HOME/docker.log"
+case "$*" in
+  *"config --services") echo go-server ;;
+  *"ps -aq "*|*"ps -q "*) echo test-router ;;
+  "inspect "*) echo "KIND=$TEST_KIND" ;;
+  "exec "*" next GET") echo b ;;
+  "exec "*" current GET") if [[ -f "$HOME/$TEST_KIND" ]]; then echo b; else echo a; fi ;;
+  "exec "*" activate/b POST") touch "$HOME/$TEST_KIND" ;;
+esac
+`);
   for (const name of ['git', 'docker']) chmodSync(join(bin, name), 0o755);
   return {
     home,
     envFile: join(home, '.config', 'perabel', 'develop.env'),
     run: repository => spawnSync('bash', [script, sha, repository], {
-      env: { PATH: `${bin}:${process.env.PATH}`, HOME: home }, encoding: 'utf8',
+      env: { PATH: `${bin}:${process.env.PATH}`, HOME: home, TEST_KIND: repository.split("/").pop() }, encoding: 'utf8',
     }),
   };
 }
 
-test('first develop deployment creates private random secrets and starts the whole stack', linux, t => {
+test('first develop deployment creates private random secrets and starts dependencies without recreating live services', linux, t => {
   const { home, envFile, run } = setup(t);
   const result = run('Perabel-hub/perabel-go');
   assert.equal(result.status, 0, result.stderr);
@@ -43,7 +57,7 @@ test('first develop deployment creates private random secrets and starts the who
   assert.equal(new Set(secrets).size, 3);
   assert.equal(statSync(envFile).mode & 0o777, 0o600);
   assert.ok(secrets.every(secret => !result.stdout.includes(secret)));
-  assert.match(readFileSync(join(home, 'docker.log'), 'utf8'), /up -d --build --remove-orphans --wait --wait-timeout 180\n/);
+  assert.match(readFileSync(join(home, 'docker.log'), 'utf8'), /up -d --build --no-recreate --wait --wait-timeout 180 mongo nats go-server\n/);
   assert.ok(existsSync(join(home, 'perabel-develop', 'backend')));
 });
 
@@ -55,5 +69,6 @@ test('later deployments keep the environment file and update only the pushed ser
   assert.equal(result.status, 0, result.stderr);
   assert.equal(readFileSync(envFile, 'utf8'), 'NATS_TOKEN=mine\nGOOGLE_CLIENT_ID=id\n');
   assert.doesNotMatch(result.stdout, /::warning::/);
-  assert.match(readFileSync(join(home, 'docker.log'), 'utf8'), /--no-deps --wait --wait-timeout 180 frontend\n/);
+  assert.match(readFileSync(join(home, 'docker.log'), 'utf8'), /--no-deps --force-recreate --wait --wait-timeout 180 frontend-b\n/);
+  assert.doesNotMatch(readFileSync(join(home, 'docker.log'), 'utf8'), /--remove-orphans|--force-recreate .*backend-a/);
 });
