@@ -54,13 +54,13 @@ export class RanksService implements OnModuleInit {
   }
   private async keep(userId: string, mode: Mode, value: number, race: boolean) {
     const made = { value, at: new Date() };
-    const improved = await this.ranks.updateOne({ userId, mode, value: race ? { $gt: value } : { $lt: value } }, { $set: made }).exec();
-    if (improved.matchedCount) return true;
+    const improve = async () => (await this.ranks.updateOne({ userId, mode, value: race ? { $gt: value } : { $lt: value } }, { $set: made }).exec()).matchedCount > 0;
+    if (await improve()) return true;
     try { await this.ranks.create({ userId, mode, ...made }); return true; }
     catch (error) {
-      // The member already has a result that is as good or better.
-      if ((error as { code?: number }).code === 11000) return false;
-      throw error;
+      if ((error as { code?: number }).code !== 11000) throw error;
+      // The member has a result already. Another game may have brought it just now, so it is compared once more.
+      return improve();
     }
   }
   private async rankOf(mode: Mode, value: number) {

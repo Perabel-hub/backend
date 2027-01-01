@@ -67,6 +67,12 @@ describe("records of games", () => {
     // Blocks that hang in the air
     expect(replay(11, "sprint20", playOut(11, "sprint20", 1500).record)).toBeNull();
   });
+  it("cannot keep the server busy", () => {
+    const begun = performance.now();
+    expect(replay(7, "marathon", "T0*zz".repeat(10_000))).toBeNull();
+    expect(replay(7, "marathon", "T0*14".repeat(100_000))).toBeNull();
+    expect(performance.now() - begun).toBeLessThan(3000);
+  });
   it("go on when blocks fall by themselves", () => {
     let state = newGame(5), record = "", at = 0;
     while (!state.over) { at += 80; state = fall(advanceClock(state, at / 100)); record += "G28"; }

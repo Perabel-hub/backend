@@ -62,6 +62,14 @@ test("페트리스 랭킹은 서버가 다시 계산한 기록만 MongoDB에 남
   const blown = await begin(b);
   assert.equal((await end(b, blown.game, gzipSync("X1".repeat(1_000_000)).toString("base64"))).status, 400);
 
+  // Two first games that end at the same moment: the better one stays.
+  for (let round = 0; round < 4; round++) {
+    await ranks.deleteMany({ userId: b.id, mode: "blitz1" });
+    const both = await Promise.all([begin(b, "blitz1"), begin(b, "blitz1")]), made = both.map(({ seed }) => stack(seed, "blitz1"));
+    await Promise.all(both.map(({ game }, at) => end(b, game, made[at].record)));
+    assert.equal((await ranks.findOne({ userId: b.id, mode: "blitz1" })).value, Math.max(...made.map(({ score }) => score)));
+  }
+
   // A worse result never takes the place of a better one.
   await ranks.updateOne({ userId: a.id, mode: "marathon" }, { value: 1e6 });
   const again = await begin(a), worse = await end(a, again.game, stack(again.seed, "marathon").record);
