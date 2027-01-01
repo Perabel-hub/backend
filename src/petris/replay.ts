@@ -14,7 +14,7 @@ const AT_ONCE = 45, MOVES = 400_000;
 /** Plays a recorded game again. Returns how it ended, or nothing when it cannot have been played like that. */
 export function replay(seed: number, mode: Mode, record: string): BlockState | null {
   const step = /([LRTCFDXHGE])([0-9a-z]{1,6})(?:\*([0-9a-z]{1,2}))?/y;
-  let state = newGame(seed, mode), hundredths = 0, since = 0, late = 0, moves = 0, done = false;
+  let state = newGame(seed, mode), hundredths = 0, since = 0, late = 0, charged = 0, moves = 0, done = false;
   while (step.lastIndex < record.length) {
     const found = step.exec(record);
     // Nothing follows the end of a game.
@@ -23,7 +23,9 @@ export function replay(seed: number, mode: Mode, record: string): BlockState | n
     if (count > AT_ONCE || (moves += count) > MOVES) return null;
     hundredths += parseInt(passed, 36);
     const delay = fallDelay(levelOf(state)), due = isGrounded(state) ? Math.max(LOOSE, delay) : delay;
-    late += Math.max(0, hundredths * 10 - since - due - GRACE);
+    // Moves to the side do not end the wait for a fall, so only what is new of it counts.
+    const overdue = hundredths * 10 - since - due - GRACE;
+    if (overdue > charged) { late += overdue - charged; charged = overdue; }
     const before = state = advanceClock(state, hundredths / 100);
     if (letter === "E") { done = true; continue; }
     const action = actions[letter];
@@ -32,7 +34,7 @@ export function replay(seed: number, mode: Mode, record: string): BlockState | n
       if (next === state) return null;
       state = next;
     }
-    if (state.piece.y !== before.piece.y || state.turns !== before.turns || state.landed !== before.landed || state.held !== before.held) since = hundredths * 10;
+    if (state.piece.y !== before.piece.y || state.turns !== before.turns || state.landed !== before.landed || state.held !== before.held) { since = hundredths * 10; charged = 0; }
   }
   if (!state.over || state.landed > FASTEST * (1 + state.elapsed) || late > LATE + state.elapsed * 1000 * LATE_SHARE) return null;
   return state;
