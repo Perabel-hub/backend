@@ -97,3 +97,17 @@ test('confirmed command identifiers survive restart and socket identity changes'
     assert.equal(replay.gomoku.id,room.gomoku.id);
     await assert.rejects(next.gameCommand(room.roomCode,'next','start',command));
 });
+
+test('incremental updates stay per viewer and remove hidden fields on role change',async()=>{
+    const {RoomFrames}=await import('../dist/rooms/state/frames.js');
+    const frames=new RoomFrames(), first={},second={};
+    const view={id:'room',hand:[1,2],score:0};
+    assert.equal(frames.encode(first,view).full,true);
+    assert.equal(frames.encode(second,{id:'room',score:0}).full,true);
+    view.hand.push(3);
+    assert.deepEqual(frames.encode(first,view).patch.changed,{hand:[1,2,3]});
+    assert.deepEqual(frames.encode(second,{id:'room',score:1}).patch.changed,{score:1});
+    assert.deepEqual(frames.encode(first,{id:'room',score:0}).patch.remove,['hand']);
+    frames.forget(first);
+    assert.equal(frames.encode(first,view).full,true);
+});

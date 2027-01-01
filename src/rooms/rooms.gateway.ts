@@ -1,3 +1,4 @@
+import { RoomFrames } from './state/frames.js';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { GameOperation } from '../messaging/game-transport.js';
@@ -24,6 +25,7 @@ import { isBot } from './bots.js';
     },
 })
 export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, OnGatewayInit, OnModuleDestroy {
+    private readonly frames = new RoomFrames();
     private shuttingDown = false;
     private readonly logger = new Logger(RoomsGateway.name);
     private maintenanceTimer?: ReturnType<typeof setInterval>;
@@ -70,6 +72,7 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
         if (client.data.roomOperation)
             return { success: false, message: '방 이동 중이에요.' };
         client.data.roomOperation = true;
+        this.frames.forget(client);
         try {
             const room = client.data.roomCode
                 ? this.roomsService.member(client.data.roomCode, client.id)
@@ -482,7 +485,12 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
         }
         for (const playerId of this.roomsService.members(room)) {
             const view = this.roomsService.view(room, playerId);
-            this.server.to(playerId).emit('room:update', view);
+            const client = this.roomsService.directory && this.server.sockets.sockets.get(playerId);
+            if (client && client.handshake.query.frame === '1') {
+                const frame = this.frames.encode(client, view);
+                if (frame.full) client.emit('room:update', view, frame.number);
+                else client.emit('room:patch', frame.patch);
+            } else this.server.to(playerId).emit('room:update', view);
         }
         this.deadlines.schedule(room);
         this.bots.schedule(room);
@@ -740,6 +748,7 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
             return;
         }
         await client.leave(roomCode);
+        this.frames.forget(client);
         delete client.data.roomCode;
         if (client.connected)
             await client.join('lobby');
