@@ -51,18 +51,32 @@ export function router({kind, file, target, nodes = ['cache-a','cache-b']}) {
     const before = epoch, snapshot = state
     const stats = await probe(snapshot.live)
     if (snapshot !== state) return
-    latest = JSON.stringify({rooms:stats.rooms,playing:stats.playing,at:Date.now()})
+    if (stats.protocol === 2 && state.draining?.length) {
+      const remaining = []
+      for (const slot of snapshot.draining) {
+        // A stopped owner may still have durable rooms. Never recycle an unresponsive slot.
+        try {
+          const old = await probe(slot)
+          if (!old.idle || busy[slot]) remaining.push(slot)
+        } catch { remaining.push(slot) }
+      }
+      if (snapshot !== state) return
+      if (remaining.length !== snapshot.draining.length && epoch === before)
+        save({...snapshot,draining:remaining})
+    }
+    latest = JSON.stringify({rooms:stats.totalRooms ?? stats.rooms,playing:stats.totalPlaying ?? stats.playing,at:Date.now()})
     void Promise.allSettled(nodes.map(host => cache(host,latest)))
-    if (snapshot.live === snapshot.web || !stats.idle || busy[snapshot.live]) return
+    if (snapshot !== state || snapshot.live === snapshot.web || !stats.idle || busy[snapshot.live]) return
     const next = await probe(snapshot.web)
     if (!next.idle || next.mode !== stats.mode || stats.mode === 'draining') return
     // No handshake, polling request or admin operation may race this idle check.
     if (epoch === before && state === snapshot && !busy[snapshot.live]) save({...state,live:state.web})
   }
   const free = slot => slots.includes(slot) && slot !== state.web &&
-    (!backend || slot !== state.live) && !busy[slot]
+    (!backend || (slot !== state.live && !state.draining?.includes(slot))) && !busy[slot]
   const control = http.createServer(async (req,res) => {
     try {
+      if (req.url === '/protocol') return res.end('2')
       if (req.url === '/current') return res.end(state.web)
       if (req.url === '/next') {
         const slot = slots.find(s => free(s) && s !== state.previous) || slots.find(free)
@@ -72,9 +86,17 @@ export function router({kind, file, target, nodes = ['cache-a','cache-b']}) {
       if (req.method !== 'POST' || !/^\/activate\/[abc]$/.test(req.url)) throw Error('invalid')
       const slot = req.url.at(-1)
       if (!free(slot)) throw Error('busy')
-      await probe(slot)
-      if (!free(slot)) throw Error('busy')
-      save({...state,previous:state.web,web:slot})
+      const candidate = await probe(slot)
+      const route = state
+      const active = backend ? await probe(route.live) : null
+      if (!free(slot) || route !== state) throw Error('busy')
+      if (backend && active.protocol === 2 && candidate.protocol === 2) {
+        if (!candidate.idle || candidate.mode !== 'normal' || active.mode !== 'normal') throw Error('unsafe handoff')
+        save({previous:route.web,web:slot,live:slot,draining:[...(route.draining || []),route.live]})
+      } else {
+        if (state.draining?.length || (backend && active.protocol === 2)) throw Error('incompatible candidate')
+        save({...state,previous:state.web,web:slot})
+      }
       res.end(JSON.stringify(state))
     } catch { res.writeHead(503).end('release rejected') }
   })
@@ -82,7 +104,13 @@ export function router({kind, file, target, nodes = ['cache-a','cache-b']}) {
     const path = req.url.split('?')[0]
     const realtime = backend && /^\/(socket\.io|admin)(\/|$)/i.test(path)
     if (realtime) epoch++
-    const slot = realtime ? state.live : state.web
+    let slot = realtime ? state.live : state.web
+    if (realtime && /^\/socket\.io(\/|$)/i.test(path)) {
+      const params = new URLSearchParams(req.url.split('?')[1] || '')
+      const sid = params.get('sid')
+      const requested = sid ? /^([abc])_/.exec(sid)?.[1] : params.get('owner')
+      if (requested && state.draining?.includes(requested)) slot = requested
+    }
     busy[slot]++
     client.once('close', () => { busy[slot]-- })
     const [hostname,port] = target(slot).split(':')

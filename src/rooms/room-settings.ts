@@ -151,6 +151,12 @@ export class RoomSettings {
         return room;
     }
 
+    restore(room: GameRoom, value: string) {
+        if (!!value !== !!room.hasPassword) throw Error('inconsistent private room');
+        const record = this.password(value);
+        if (record) this.passwords.set(room.roomCode, record);
+    }
+
     reveal(roomCode: string) {
         return this.passwords.get(roomCode)?.value ?? '';
     }
