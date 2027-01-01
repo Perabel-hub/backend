@@ -153,6 +153,13 @@ export class AuthService implements OnModuleInit {
     ]);
     return { registeredUsers, nicknames: Object.fromEntries(users.map(user => [accountId(user), user.nickname || '닉네임 미설정'])) };
   }
+  /** Whose login this is. */
+  async memberId(refreshToken: string) { return accountId((await this.refreshSession(refreshToken)).user); }
+  /** What these members call themselves. Those without a name are left out. */
+  async nicknames(userIds: string[]) {
+    const users = await this.users.find({ $or: [{ userId: { $in: userIds.filter(isSnowflakeId) } }, { _id: { $in: userIds.filter(id => /^[a-f\d]{24}$/i.test(id)) } }] }).select("_id userId nickname").exec();
+    return new Map(users.flatMap(user => user.nickname ? [[accountId(user), user.nickname] as const] : []));
+  }
   async blockControls(refreshToken: string, expectedUser: string, controls?: Record<string, unknown>) {
     const { user } = await this.refreshSession(refreshToken);
     if (accountId(user) !== expectedUser) throw new ConflictException("로그인 계정이 변경되었습니다.");
