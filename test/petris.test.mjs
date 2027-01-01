@@ -56,7 +56,7 @@ test("페트리스 랭킹은 서버가 다시 계산한 기록만 MongoDB에 남
   assert.equal((await end(a, first.game, played.record)).status, 410, "every game counts once");
 
   const other = await begin(b);
-  assert.equal((await end(b, other.game, stack(other.seed + 1, "marathon").record)).status, 400, "another seed gives another game");
+  assert.equal((await end(b, other.game, gzipSync("X1eX1eE0").toString("base64"))).status, 400, "a game that has not ended is worth nothing");
   const quick = await begin(b, "marathon", 0);
   assert.equal((await end(b, quick.game, stack(quick.seed, "marathon").record)).status, 400, "nobody plays longer than the time that passed");
   const blown = await begin(b);
