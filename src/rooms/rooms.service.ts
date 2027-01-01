@@ -1,3 +1,4 @@
+import { Directory } from './state/directory.js';
 import { boardView, boardLifecycle } from './board-lifecycle.js';
 import { defaultBoardSize, RoomSettings, type InitialSettings } from './room-settings.js';
 import { withDrawClock } from './draw-clock.js';
@@ -43,6 +44,41 @@ export class RoomsService {
 
     constructor(private readonly transport: GameTransport, @Optional() readonly maintenance: MaintenanceState = new MaintenanceState()) {}
 
+    private readonly accepted = new WeakMap<GameRoom, string[]>();
+    readonly directory = process.env.ROOM_DIRECTORY === '1' ? new Directory(process.env.RELEASE_SLOT!) : undefined;
+
+    persist(room: GameRoom) {
+        if (!this.directory || this.findOne(room.roomCode) !== room) return;
+        const code = room.roomCode;
+        this.directory.save({
+            room, accepted: this.accepted.get(room), accounts: [...(this.accounts.get(room) ?? [])],
+            left: [...(this.leftSeats.get(room) ?? [])],
+            kicked: [...(this.kickedAccounts.get(code) ?? [])],
+            password: this.settings.reveal(code), paused: this.recovery.paused(room),
+        }, this.view(room, undefined, true) as GameRoom, room.status === 'playing' && !this.isFinished(room));
+    }
+
+    async restore(register: (account: string, room: GameRoom, id: string, deadline: number) => void) {
+        if (!this.directory) return;
+        for (const saved of await this.directory.restore()) {
+            const { room, accounts } = saved;
+            const code = room.roomCode;
+            this.settings.restore(room, saved.password);
+            this.rooms.set(code, room);
+            this.accounts.set(room, new Map(accounts));
+            this.accepted.set(room, saved.accepted ?? []);
+            this.leftSeats.set(room, new Set(saved.left));
+            this.kickedAccounts.set(code, new Set(saved.kicked));
+            this.recovery.restore(room, saved.paused);
+            for (const [id, account] of accounts) {
+                const deadline = room.disconnected?.[id] ?? Date.now() + 60000;
+                this.recovery.suspend(room, id, deadline);
+                register(account, room, id, deadline);
+            }
+            this.persist(room);
+        }
+    }
+
     activeRooms() {
         return this.findAll().filter(room => this.inFlight.has(room.roomCode) ||
             (room.status === 'playing' && !this.isFinished(room)));
@@ -55,6 +91,7 @@ export class RoomsService {
         for (const room of closed) {
             this.settings.remove(room.roomCode);
             this.kickedAccounts.delete(room.roomCode);
+            this.directory?.remove(room.roomCode);
             this.rooms.delete(room.roomCode);
         }
         return closed;
@@ -86,6 +123,15 @@ export class RoomsService {
             throw new Error('방을 찾을 수 없습니다.');
         if (this.inFlight.has(code))
             throw new Error('이전 게임 요청을 처리 중이에요.');
+        const command = (data as { commandId?: unknown } | undefined)?.commandId;
+        const token = typeof command === 'string' && /^[a-z0-9-]{12,64}$/i.test(command) && actor
+            ? JSON.stringify([this.accountOf(room, actor), operation, command]) : undefined;
+        if (token && this.accepted.get(room)?.includes(token)) return room;
+        if (token && data && typeof data === 'object') {
+            const payload = { ...data } as { commandId?: string };
+            delete payload.commandId;
+            data = payload;
+        }
         if (operation === 'start') this.assertCanStart(room, actor);
         else roster.assertLoaded(room);
         // Chat and profile photos stay on the central server; omit them before cloning.
@@ -121,6 +167,7 @@ export class RoomsService {
                 if (table.turnIds.length && !table.turnIds.some(id => table.absent.includes(id))) table.wakeAt = table.endsAt;
             }
             commitGame(room, updated, operation);
+            if (token) this.accepted.set(room, [...(this.accepted.get(room) ?? []).slice(-127), token]);
             if (operation === 'start') {
                 room.players = [...snapshot.players];
                 room.gomokuSeats = undefined;
@@ -307,7 +354,7 @@ export class RoomsService {
     generateRoomCode(): string {
         for (let attempt = 0; attempt < 100; attempt++) {
             const code = Array.from({ length: 6 }, () => String.fromCharCode(65 + randomInt(26))).join('');
-            if (!this.rooms.has(code)) return code;
+            if (!this.rooms.has(code) && (!this.directory || this.directory.available(code))) return code;
         }
         throw new Error('방 코드를 생성하지 못했어요. 다시 시도해 주세요.');
     }
@@ -318,6 +365,8 @@ export class RoomsService {
             throw new Error('지원하지 않는 게임이에요.');
         if (maxPlayer < minPlayers(gameType))
             throw new Error(`이 게임은 정원이 ${minPlayers(gameType)}명 이상이어야 해요.`);
+        if (this.directory && (this.directory.routes().live !== this.directory.slot || this.directory.owner(accountId)))
+            throw Error('서버 전환 중이에요. 잠시 후 다시 시도해 주세요.');
         const roomCode = this.generateRoomCode();
         const room: GameRoom = {
             ...this.settings.initialize(roomCode, gameType, settings),
@@ -340,6 +389,11 @@ export class RoomsService {
         syncSeats(room);
         this.rooms.set(room.roomCode, room);
         this.remember(room, hostId, accountId);
+        try { this.persist(room); } catch (error) {
+            this.rooms.delete(roomCode);
+            this.settings.remove(roomCode);
+            throw error;
+        }
         return room;
     }
 
@@ -361,6 +415,7 @@ export class RoomsService {
             return room;
         }
         this.maintenance.assertOpen();
+        if (this.directory?.owner(accountId)) throw Error('기존 방에 먼저 복귀해 주세요.');
         this.settings.verify(roomCode, password);
         if (this.members(room).length >= room.maxPlayer)
             throw new Error('방이 가득 찼어요.');
@@ -370,6 +425,10 @@ export class RoomsService {
             room.spectatorIds.push(playerId);
         this.remember(room, playerId, accountId);
         syncSeats(room);
+        try { this.persist(room); } catch (error) {
+            this.leave(roomCode, playerId);
+            throw error;
+        }
         return room;
     }
 
@@ -398,6 +457,7 @@ export class RoomsService {
         if (people.length === 0) {
             this.settings.remove(roomCode);
             this.kickedAccounts.delete(roomCode);
+            this.directory?.remove(roomCode);
             this.rooms.delete(roomCode);
             return null;
         }

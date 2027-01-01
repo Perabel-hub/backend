@@ -3,6 +3,12 @@ import type { GameRoom } from './room.types.js';
 export class RoomRecovery {
     private readonly pausedAt = new WeakMap<GameRoom, number>();
 
+    paused(room: GameRoom) { return this.pausedAt.get(room); }
+    restore(room: GameRoom, at?: number) {
+        if (at !== undefined) this.pausedAt.set(room, at);
+        else this.pause(room);
+    }
+
     /** Stops every clock of the match. It runs on once nobody is away or still loading. */
     pause(room: GameRoom) {
         if (room.status !== 'playing' || this.pausedAt.has(room)) return;

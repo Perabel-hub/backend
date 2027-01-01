@@ -1,6 +1,57 @@
-export const BOARD_GAMES = ['go', 'janggi', 'chess', 'othello'] as const;
-/** Games on the shared table frame: several seats, hidden hands or simultaneous choices. */
-export const TABLE_GAMES = ['yacht', 'skullking', 'tichu', 'mahjong', 'yutnori', 'mighty', 'quoridor'] as const;
+// BEGIN GENERATED GAME CATALOG
+export const BOARD_GAMES = ["go","janggi","chess","othello"] as const;
+export const TABLE_GAMES = ["yacht","skullking","tichu","mahjong","yutnori","mighty","quoridor"] as const;
+export const PLAYER_COUNTS = {
+  "gomoku": [
+    2
+  ],
+  "go": [
+    2
+  ],
+  "janggi": [
+    2
+  ],
+  "chess": [
+    2
+  ],
+  "othello": [
+    2
+  ],
+  "yacht": [
+    2,
+    3,
+    4,
+    5,
+    6
+  ],
+  "skullking": [
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+  ],
+  "tichu": [
+    4
+  ],
+  "mahjong": [
+    4
+  ],
+  "yutnori": [
+    2,
+    3,
+    4
+  ],
+  "mighty": [
+    5
+  ],
+  "quoridor": [
+    2,
+    4
+  ]
+} as const;
+// END GENERATED GAME CATALOG
 export const GAME_TYPES = ['gomoku', ...BOARD_GAMES, ...TABLE_GAMES] as const;
 export type GameType = typeof GAME_TYPES[number];
 export type BoardGameType = typeof BOARD_GAMES[number];
@@ -11,18 +62,9 @@ export const isGameType = (value: unknown): value is GameType => includes(GAME_T
 export const isBoardGame = (value: unknown): value is BoardGameType => includes(BOARD_GAMES, value);
 export const isTableGame = (value: unknown): value is TableGameType => includes(TABLE_GAMES, value);
 
-const TABLE_COUNTS: Record<TableGameType, readonly number[]> = {
-    yacht: [2, 3, 4, 5, 6],
-    skullking: [3, 4, 5, 6, 7, 8],
-    tichu: [4],
-    mahjong: [4],
-    yutnori: [2, 3, 4],
-    mighty: [5],
-    quoridor: [2, 4],
-};
-const DUEL = [2] as const;
+
 
 /** Numbers of players a game can start with. */
-export const playerCounts = (type: GameType): readonly number[] => isTableGame(type) ? TABLE_COUNTS[type] : DUEL;
+export const playerCounts = (type: GameType): readonly number[] => PLAYER_COUNTS[type];
 export const minPlayers = (type: GameType) => Math.min(...playerCounts(type));
 export const maxPlayers = (type: GameType) => Math.max(...playerCounts(type));

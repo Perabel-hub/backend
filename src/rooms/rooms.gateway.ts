@@ -1,3 +1,5 @@
+import { RoomFrames } from './state/frames.js';
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { GameOperation } from '../messaging/game-transport.js';
 import { ConnectedSocket, OnGatewayInit, MessageBody, OnGatewayDisconnect, OnGatewayConnection, SubscribeMessage, WebSocketGateway, WebSocketServer, } from '@nestjs/websockets';
@@ -23,6 +25,7 @@ import { isBot } from './bots.js';
     },
 })
 export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, OnGatewayInit, OnModuleDestroy {
+    private readonly frames = new RoomFrames();
     private shuttingDown = false;
     private readonly logger = new Logger(RoomsGateway.name);
     private maintenanceTimer?: ReturnType<typeof setInterval>;
@@ -69,6 +72,7 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
         if (client.data.roomOperation)
             return { success: false, message: '방 이동 중이에요.' };
         client.data.roomOperation = true;
+        this.frames.forget(client);
         try {
             const room = client.data.roomCode
                 ? this.roomsService.member(client.data.roomCode, client.id)
@@ -89,8 +93,48 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
     private readonly deadlines: RoomDeadlines;
     private readonly bots: BotDriver;
 
+    private pulse?: ReturnType<typeof setInterval>;
+    private lastMode = '';
+    private lastList?: unknown;
+    private previous = new Map<string, string>();
+
+    async onModuleInit() {
+        const directory = this.roomsService.directory;
+        if (!directory) return;
+        this.roomsService.maintenance.shared = directory;
+        await this.roomsService.restore((account, room, id, deadline) => this.reserve(account, room, id, deadline));
+        this.pulse = setInterval(() => {
+            if (this.shuttingDown) return;
+            try {
+                directory.publish(this.sessions.presence());
+                const mode = this.roomsService.maintenance.snapshot();
+                if (mode.mode !== this.lastMode) {
+                    this.server.emit('server:maintenance', mode);
+                    this.lastMode = mode.mode;
+                }
+                this.broadcastList();
+                if (directory.routes().live !== directory.slot) {
+                    for (const client of this.server.sockets.sockets.values()) {
+                        if (!client.data.roomCode && !client.data.roomOperation &&
+                            !this.recoveries.has(client.data.userId) &&
+                            Date.now() - client.data.connectedAt > 5000) {
+                            if (client.handshake.query.delta === '1') client.emit('release:lobby');
+                            else client.disconnect(true);
+                        }
+                    }
+                }
+            } catch { this.logger.error('Room directory unavailable'); }
+        }, 1000);
+        this.pulse.unref();
+    }
+
     presence() {
-        return this.sessions.presence();
+        const local = this.sessions.presence();
+        for (const peer of this.roomsService.directory?.peers<typeof local>() ?? []) {
+            local.guests += peer.guests;
+            local.users.push(...peer.users);
+        }
+        return local;
     }
 
     @WebSocketServer()
@@ -107,9 +151,21 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
 
     afterInit(server: Server) {
         this.sessions.afterInit(server);
+        const directory = this.roomsService.directory;
+        if (directory) {
+            server.engine.generateId = () => directory.slot + '_' + randomUUID();
+            server.use((client, next) => {
+                try {
+                    const preferred = client.data.userId && directory.owner(client.data.userId);
+                    if (preferred && preferred !== directory.slot)
+                        return next(new Error('ROOM_OWNER_' + preferred));
+                    next();
+                } catch { next(new Error('ROOM_DIRECTORY_UNAVAILABLE')); }
+            });
+        }
         this.maintenanceTimer = setInterval(() => {
             if (this.shuttingDown || this.maintenanceTickPending || this.roomsService.maintenance.snapshot().mode === 'normal') return;
-            if (process.env.RELEASE_SLOT) {
+            if (process.env.RELEASE_SLOT && !this.roomsService.directory) {
                 try {
                     if (JSON.parse(readFileSync('/state/routes.json', 'utf8')).live !== process.env.RELEASE_SLOT) return;
                 } catch { return; }
@@ -127,6 +183,7 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
 
     handleConnection(client: Socket) {
         this.sessions.handleConnection(client);
+        if (client.handshake?.query?.delta === '1') void client.join('delta-v1');
         client.emit('server:maintenance', this.roomsService.maintenance.snapshot());
     }
 
@@ -170,7 +227,9 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
             }
         }
         if (closed.length) this.broadcastList();
-        if (this.roomsService.activeRooms().length === 0 && this.roomsService.maintenance.snapshot().mode === 'draining') {
+        const directory = this.roomsService.directory;
+        if ((!directory || (directory.routes().live === directory.slot && !directory.list().length)) &&
+            this.roomsService.activeRooms().length === 0 && this.roomsService.maintenance.snapshot().mode === 'draining') {
             await this.roomsService.maintenance.set('maintenance');
             this.server.emit('server:maintenance', this.roomsService.maintenance.snapshot());
         }
@@ -212,6 +271,9 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
                 success: false,
                 message: '진행 중인 대국에 먼저 복귀해 주세요.',
             };
+        const directory = this.roomsService.directory;
+        if (directory && directory.routes().live !== directory.slot)
+            return { success: false, owner: directory.routes().live, message: '새 서버로 연결합니다.' };
         client.data.roomOperation = true;
         let roomCode: string | undefined;
         try {
@@ -256,7 +318,7 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
     list(@ConnectedSocket() client?: Socket) {
         if (client && !client.data.roomCode)
             void client.join('lobby');
-        return this.roomsService
+        return this.roomsService.directory?.list() ?? this.roomsService
             .findAll()
             .map((room) => this.roomsService.view(room, undefined, true));
     }
@@ -277,6 +339,11 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
             : '';
         if (!/^(?:[1-9]\d{0,18}|[A-Z0-9]{6})$/.test(roomCode)) {
             return { success: false, message: 'Invalid room code' };
+        }
+        const directory = this.roomsService.directory;
+        if (directory && !this.roomsService.findOne(roomCode)) {
+            const target = directory.list().find(item => item.roomCode === roomCode);
+            if (target) return { success: false, owner: target.owner, message: '방 담당 서버로 연결합니다.' };
         }
         client.data.roomOperation = true;
         let joined = false;
@@ -358,6 +425,7 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
     }
     async handleDisconnect(client: Socket) {
         this.sessions.disconnect(client);
+        if (this.shuttingDown && this.roomsService.directory) return;
         if (client.data.guest) return;
         const userId = client.data.userId as string;
         const code = client.data.roomCode as string | undefined;
@@ -366,23 +434,7 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
             ? this.roomsService.suspend(code, client.id, deadline)
             : null;
         if (room && !this.shuttingDown) {
-            const timer = setTimeout(() => {
-                const entry = this.recoveries.get(userId);
-                if (!entry || entry.playerId !== client.id)
-                    return;
-                this.recoveries.delete(userId);
-                const updated = this.roomsService.leave(room.roomCode, client.id);
-                if (updated)
-                    this.broadcastRoom(updated);
-                this.broadcastList();
-            }, 60000);
-            timer.unref();
-            this.recoveries.set(userId, {
-                roomCode: room.roomCode,
-                playerId: client.id,
-                deadline,
-                timer,
-            });
+            this.reserve(userId, room, client.id, deadline);
             delete client.data.roomCode;
             this.broadcastRoom(room);
             this.broadcastList();
@@ -390,10 +442,40 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
         else
             await this.leaveCurrentRoom(client);
     }
+    private reserve(userId: string, room: GameRoom, playerId: string, deadline: number) {
+        const timer = setTimeout(() => {
+            const entry = this.recoveries.get(userId);
+            if (entry?.playerId !== playerId) return;
+            this.recoveries.delete(userId);
+            const updated = this.roomsService.leave(room.roomCode, playerId);
+            if (updated) this.broadcastRoom(updated);
+            this.broadcastList();
+        }, Math.max(1, deadline - Date.now()));
+        timer.unref();
+        this.recoveries.set(userId, { roomCode: room.roomCode, playerId, deadline, timer });
+    }
+
     private broadcastList() {
-        this.server.to('lobby').emit('room:list', this.list());
+        const rooms = this.list();
+        if (!this.roomsService.directory) {
+            this.server.to('lobby').emit('room:list', rooms);
+            return;
+        }
+        if (this.lastList === rooms) return;
+        this.lastList = rooms;
+        const next = new Map(rooms.map(room => [room.roomCode, JSON.stringify(room)] as const));
+        const upsert = rooms.filter(room => next.get(room.roomCode) !== this.previous.get(room.roomCode));
+        const remove = [...this.previous.keys()].filter(code => !next.has(code));
+        if (!upsert.length && !remove.length) return;
+        this.previous = next;
+        this.server.to('lobby').except('delta-v1').emit('room:list', rooms);
+        for (const id of this.server.sockets.adapter.rooms.get('lobby') ?? []) {
+            const client = this.server.sockets.sockets.get(id);
+            if (client?.rooms.has('delta-v1')) client.emit('room:delta', { upsert, remove });
+        }
     }
     private broadcastRoom(room: GameRoom) {
+        this.roomsService.persist(room);
         for (const [key, entry] of this.recoveries) {
             if (entry.roomCode === room.roomCode &&
                 !room.disconnected?.[entry.playerId]) {
@@ -403,7 +485,12 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
         }
         for (const playerId of this.roomsService.members(room)) {
             const view = this.roomsService.view(room, playerId);
-            this.server.to(playerId).emit('room:update', view);
+            const client = this.roomsService.directory && this.server.sockets.sockets.get(playerId);
+            if (client && client.handshake.query.frame === '1') {
+                const frame = this.frames.encode(client, view);
+                if (frame.full) client.emit('room:update', view, frame.number);
+                else client.emit('room:patch', frame.patch);
+            } else this.server.to(playerId).emit('room:update', view);
         }
         this.deadlines.schedule(room);
         this.bots.schedule(room);
@@ -411,6 +498,7 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
     onModuleDestroy() {
         this.shuttingDown = true;
         clearInterval(this.maintenanceTimer);
+        clearInterval(this.pulse);
         this.recoveries.forEach((entry) => clearTimeout(entry.timer));
         this.recoveries.clear();
         this.sessions.destroy();
@@ -523,6 +611,7 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
             if (Date.now() - (client.data.lastChatAt ?? 0) < 700)
                 throw new Error('잠시 후 다시 보내 주세요.');
             const update = this.roomsService.chat(client.data.roomCode as string, client.id, data?.text, data?.clientMessageId);
+            this.roomsService.persist(this.roomsService.member(update.roomCode, client.id));
             client.data.lastChatAt = Date.now();
             this.server.to(update.roomCode).emit('room:chat', update);
             return { success: true, roomCode: update.roomCode, message: update.message };
@@ -659,6 +748,7 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
             return;
         }
         await client.leave(roomCode);
+        this.frames.forget(client);
         delete client.data.roomCode;
         if (client.connected)
             await client.join('lobby');

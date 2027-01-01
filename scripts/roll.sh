@@ -32,6 +32,10 @@ fi
 candidate="$service-$slot"
 "${compose[@]}" up -d --build --no-deps --force-recreate --wait --wait-timeout 180 "$candidate"
 if [[ "$service" == backend ]]; then
+  directory=$("${compose[@]}" exec -T "$candidate" node -p 'process.env.ROOM_DIRECTORY || "0"')
+  if [[ "$directory" == 1 && -n "$current" ]]; then
+    [[ "$(control protocol)" == 2 ]] || { echo "Drain and restart the release router with v2 before enabling ROOM_DIRECTORY"; exit 1; }
+  fi
   "${compose[@]}" exec -T "$candidate" node -e '
     fetch("http://127.0.0.1:3001/_perabel/runtime",{signal:AbortSignal.timeout(4000)})
       .then(r=>{if(!r.ok) process.exit(1)})'
