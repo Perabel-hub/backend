@@ -1,5 +1,8 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import { RoomsService } from '../dist/rooms/rooms.service.js';
 import { LocalRoomsService } from '../dist/testing/local-rooms.service.js';
@@ -168,6 +171,30 @@ test('the worker chooses for a bot like for an absent seat, without giving the s
   assert.equal(room.tableGame.wakeAt, room.tableGame.endsAt);
   assert.deepEqual(requests.slice(1).map(({ absent }) => absent.length), [1, 1]);
   await assert.rejects(service.playForBot(code, room.players.find(isBot)), /차례/);
+});
+
+test('the plan for a yacht card does not keep the bots of other rooms waiting', async () => {
+  // Another folder for temporary files, so that no finished plan is found.
+  const before = process.env.TMPDIR, folder = mkdtempSync(join(tmpdir(), 'bots-'));
+  process.env.TMPDIR = folder;
+  const thinker = new Thinker(), service = new LocalRoomsService();
+  try {
+    const room = service.create('room', 'a', 2, 'othello');
+    service.join(room.roomCode, 'b');
+    await service.gameCommand(room.roomCode, 'a', 'start');
+    const done = [], table = { id: 'y', type: 'yacht', stage: 'play', step: 1, players: ['a'], options: { rules: 'yacht', rolls: 3, bonus: true }, view: { dice: [6, 6, 6, 2, 1], rollsLeft: 2, cards: [{}] } };
+    const [yacht, othello] = await Promise.all([
+      thinker.think({ id: 'a', level: 'hard', ms: 50, table }).finally(() => done.push('yacht')),
+      thinker.think({ id: room.boardGame.turnId, level: 'easy', ms: 50, board: room.boardGame }).finally(() => done.push('othello')),
+    ]);
+    assert.deepEqual(done, ['othello', 'yacht']);
+    assert.equal(othello.operation, 'boardMove');
+    assert.deepEqual(yacht.data.action, { type: 'roll', hold: [0, 1, 2] });
+  } finally {
+    thinker.destroy();
+    if (before === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = before;
+    rmSync(folder, { recursive: true, force: true });
+  }
 });
 
 test('a thread that cannot start answers with an error instead of leaving a bot waiting', async () => {

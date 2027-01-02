@@ -13,7 +13,7 @@ import { playOthello } from './othello.js';
 import { playQuoridor } from './quoridor.js';
 import { playSkullking } from './skullking.js';
 import { playTichu } from './tichu.js';
-import { playYacht } from './yacht.js';
+import { playYacht, prepareYacht } from './yacht.js';
 import { playYutnori } from './yutnori.js';
 
 /** A decision for one bot. The table is exactly what a person in its seat would see. */
@@ -25,6 +25,15 @@ export interface Question {
     gomoku?: GomokuState;
     board?: BoardState;
     table?: ReturnType<typeof tableView>;
+}
+
+/** What has to be worked out before a decision. Only yacht needs this, once for each set of rules. */
+export async function prepare({ table, level }: Question) {
+    if (table?.type !== 'yacht') return;
+    const ready = prepareYacht(table.options as never, level);
+    // The first throw needs no thought, so the plan can be made meanwhile.
+    if ((table.view as { dice: number[] }).dice.length) await ready;
+    else ready.catch(() => {});
 }
 
 /** The command a bot wants to send. Nothing means that the worker should choose. */
