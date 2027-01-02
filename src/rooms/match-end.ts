@@ -7,7 +7,7 @@ import type { GameRoom } from './room.types.js';
 export function finishBoard(g: BoardState, winnerId: string | null, result: string) {
     Object.assign(g, {
         phase: 'finished', winnerId, result, turnId: '', finishedAt: Date.now(), legalMoves: [],
-        endsAt: undefined, undoRequest: null, drawRequest: null, drawClock: undefined, boardUndoState: undefined,
+        endsAt: undefined, undoRequest: null, drawRequest: null, drawClock: undefined, boardUndoState: undefined, earlierUndo: undefined,
     });
 }
 

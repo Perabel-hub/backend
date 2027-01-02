@@ -4,7 +4,7 @@ import type { GomokuState } from '../games/gomoku/gomoku.types.js';
 import type { tableView } from '../games/table/table.js';
 import { playChess } from './chess.js';
 import { PASS, playGo, survival } from './go.js';
-import { playGomoku, WIN } from './gomoku.js';
+import { playGomoku } from './gomoku.js';
 import { playJanggi } from './janggi.js';
 import type { Level } from './level.js';
 import { playMahjong } from './mahjong.js';
@@ -46,13 +46,9 @@ export function decide({ id, level, ms, gomoku, board, table }: Question): BotCo
 
 function gomokuCommand(g: GomokuState, id: string, level: Level, ms: number): BotCommand {
     const base = { id: g.id, moveNumber: g.moves.length };
+    // Whatever a person asks for, a bot agrees at once, on every level and in every position.
     if (g.undoRequest) return { operation: 'gomokuUndo', data: { ...base, action: 'accept' } };
-    const full = g.moves.length / g.board.length;
-    if (g.drawRequest) {
-        // Worth it only when the board is filling up or the match is lost.
-        const agree = full > 0.6 || (full > 0.05 && playGomoku(g, id, 'hard', Math.min(ms, 600)).score < -WIN / 2);
-        return { operation: 'gomokuDraw', data: { ...base, action: agree ? 'accept' : 'reject', requestId: g.drawRequest.id } };
-    }
+    if (g.drawRequest) return { operation: 'gomokuDraw', data: { ...base, action: 'accept', requestId: g.drawRequest.id } };
     return { operation: 'gomokuMove', data: { ...base, ...playGomoku(g, id, level, ms).move } };
 }
 
@@ -60,8 +56,9 @@ function boardCommand(g: BoardState, id: string, level: Level, ms: number): obje
     // Horses towards the middle or the edge: all four formations are played by people.
     if (g.phase === 'setup') return { action: 'setup', formation: Math.floor(Math.random() * 4) };
     if (g.phase === 'scoring') return count(g, id, ms);
+    // As in gomoku, a bot agrees to everything: a takeback, a draw, and in Go to stop here and count.
     if (g.undoRequest) return { action: 'undoAccept', requestId: g.undoRequest.requestId };
-    if (g.drawRequest) return { action: agrees(g, id, Math.min(ms, 800)) ? 'drawAccept' : 'drawReject', requestId: g.drawRequest.requestId };
+    if (g.drawRequest) return { action: 'drawAccept', requestId: g.drawRequest.requestId };
     switch (g.type) {
         case 'chess': return playChess(g, level, ms).move;
         case 'janggi': return playJanggi(g, id, level, ms).move;
@@ -71,19 +68,6 @@ function boardCommand(g: BoardState, id: string, level: Level, ms: number): obje
             return to === PASS ? { pass: true } : { to };
         }
     }
-}
-
-/** Whether the bot takes a draw, or in Go stops here to count the points. */
-function agrees(g: BoardState, id: string, ms: number): boolean {
-    if (g.type === 'go') {
-        const { lead, open } = playGo({ ...g, turnId: id }, id, 'hard', ms);
-        return g.drawRequest!.kind === 'score' ? open < 0.1 && g.moves.length > g.board.length * 0.3 : lead < -5;
-    }
-    if (g.type === 'othello') return false;
-    // The one who asks is to move or has just moved; the score counts for the side to move.
-    const side = g.turnId, { score } = g.type === 'chess' ? playChess(g, 'hard', ms) : playJanggi(g, side, 'hard', ms);
-    const own = side === id ? score : -score;
-    return own < -120 || (g.moves.length > 80 && own < 40);
 }
 
 /** How often this bot had to mark the same chain again in one match. */

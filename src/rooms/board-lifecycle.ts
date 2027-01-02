@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { isBot } from './bots.js';
 import type { GameRoom } from './room.types.js';
 import type { BoardState } from '../games/board/board.types.js';
 import { expireTurn, finishBoard } from './match-end.js';
@@ -7,7 +8,7 @@ import { initialJanggi, janggiCheck, janggiMoves } from '../games/board/janggi.j
 
 // During setup only the owner sees their submitted formation. Reveal both at kickoff.
 export function boardView(game: BoardState, viewerId?: string) {
-    const { positions: _positions, fen: _fen, undoState, boardUndoState, ...view } = game;
+    const { positions: _positions, fen: _fen, undoState, boardUndoState, earlierUndo: _earlierUndo, ...view } = game;
     if (game.type === 'janggi' && game.phase === 'setup') {
         view.board = initialJanggi();
         const side = viewerId ? game.players.indexOf(viewerId) : -1;
@@ -65,11 +66,29 @@ function advanceBoard(room: GameRoom) {
 /** Both players agree to count: that is the same as passing one after the other, which the Go worker already answers with the score. */
 async function countPoints(request: GameRequest, dispatch: (request: GameRequest) => Promise<GameRoom>) {
     let room = request.room;
+    delete room.boardGame?.earlierUndo;
     for (let pass = 0; pass < 2 && room.boardGame?.phase === 'playing'; pass++) {
         const { id, moves, turnId } = room.boardGame;
         room = await dispatch({ ...request, room, actor: turnId, data: { id, moveNumber: moves.length, pass: true } });
     }
     return room;
+}
+
+/**
+ * The Go worker takes back one move. A bot has often answered already, and would only play that answer again,
+ * so its consent also brings back the move of the person who asked.
+ */
+async function goCommand(request: GameRequest, dispatch: (request: GameRequest) => Promise<GameRoom>) {
+    const before = request.room.boardGame, updated = await dispatch(request), g = updated.boardGame;
+    if (!before || !g || !before.players.some(isBot)) return updated;
+    if (g.moves.length > before.moves.length) g.earlierUndo = before.undoState && { undoState: before.undoState };
+    if (g.moves.length >= before.moves.length) return updated;
+    const earlier = before.earlierUndo?.undoState, asker = before.undoRequest?.playerId;
+    delete g.earlierUndo;
+    if (!earlier || !asker || !isBot(request.actor) || g.turnId === asker) return updated;
+    g.undoState = earlier;
+    g.undoRequest = { playerId: asker, moveNumber: g.moves.length };
+    return dispatch({ ...request, room: updated, data: { id: g.id, moveNumber: g.moves.length, action: 'undoAccept' } });
 }
 
 const OFFERS = ['drawRequest', 'drawAccept', 'drawReject', 'scoreRequest'];
@@ -86,7 +105,7 @@ export async function boardLifecycle(request: GameRequest, dispatch: (request: G
     if (room.gameType === 'othello' && action === 'drawRequest') throw new Error('리버스에서는 무승부를 요청할 수 없어요.');
     if (go && (request.operation !== 'boardMove' ||
         (!room.boardGame?.drawRequest && !OFFERS.includes(String(action)))))
-        return dispatch(request);
+        return goCommand(request, dispatch);
     if (request.operation === 'start') {
         const updated = await dispatch(request);
         const g = updated.boardGame;
@@ -141,8 +160,10 @@ export async function boardLifecycle(request: GameRequest, dispatch: (request: G
         if (undo) {
             if (action === 'undoAccept') {
                 if (!g.boardUndoState) throw new Error('되돌릴 착수가 없어요.');
-                Object.assign(g, g.boardUndoState);
-                g.boardUndoState = undefined;
+                // A bot has often answered already, and would only play that answer again: then the asker's own move goes back too.
+                const answered = isBot(actor) && g.boardUndoState.turnId !== agreement.playerId;
+                Object.assign(g, (answered && g.earlierUndo?.boardUndoState) || g.boardUndoState);
+                g.boardUndoState = g.earlierUndo = undefined;
                 resetClock(g);
             }
             g.undoRequest = null;
@@ -160,6 +181,7 @@ export async function boardLifecycle(request: GameRequest, dispatch: (request: G
     const next = updated.boardGame;
     if (!next) throw new Error('대국 상태를 확인해 주세요.');
     next.boardUndoState = next.phase === 'playing' ? previous : undefined;
+    next.earlierUndo = next.boardUndoState && g.boardUndoState && g.players.some(isBot) ? { boardUndoState: g.boardUndoState } : undefined;
     // The next turn starts when the validated move returns.
     resetClock(next);
     return updated;

@@ -144,6 +144,60 @@ test('a match loads only for people, and bots stand still while somebody is away
   driver.destroy();
 });
 
+// Driven by the real bots: what a person asks for happens, whatever the position is.
+for (const type of ['gomoku', 'chess', 'janggi', 'othello', 'go']) test(`a bot agrees to everything that a person asks for in ${type}`, async t => {
+  const service = new LocalRoomsService();
+  const room = service.create('room', 'host', 2, type, { boardSize: 9 }), code = room.roomCode, gomoku = type === 'gomoku';
+  room.gomokuAllowUndo = true;
+  service.addBots(code, 'host', true, undefined, 'hard');
+  const [bot] = room.players.filter(isBot);
+  const driver = new BotDriver(service, () => driver.schedule(room), 0);
+  t.after(() => driver.destroy());
+  const game = () => activeGame(room), wait = async done => { driver.schedule(room); await settled(done); };
+  const send = (operation, data) => service.gameCommand(code, 'host', operation, { id: game().id, moveNumber: game().moves.length, ...data });
+  const begin = async () => {
+    await service.gameCommand(code, 'host', 'start');
+    if (type === 'janggi') await send('boardMove', { action: 'setup', formation: 0 });
+    await wait(() => game().phase === 'playing' && game().turnId === 'host');
+  };
+  const play = async () => {
+    const size = game().size ?? 15, free = game().board.findIndex((stone, i) => !stone && i > 30);
+    await send(...(gomoku ? ['gomokuMove', { x: free % size, y: Math.floor(free / size) }] : ['boardMove', game().legalMoves.find(move => !move.pass)]));
+    await wait(() => game().turnId === 'host');
+  };
+  await begin();
+  // The bot has answered: both its move and the one before it are taken back, more than once in a match.
+  for (let round = 0; round < 2; round++) {
+    await play();
+    const board = [...game().board], moves = game().moves.length;
+    await play();
+    assert.equal(game().moves.length, moves + 2);
+    await send(gomoku ? 'gomokuUndo' : 'boardMove', { action: gomoku ? 'request' : 'undoRequest' });
+    await wait(() => !game().undoRequest);
+    assert.equal(game().moves.length, moves);
+    assert.deepEqual(game().board, board);
+    assert.equal(game().turnId, 'host');
+    assert.ok(gomoku || game().legalMoves.length);
+  }
+  await play();
+  if (type !== 'othello') {
+    await send(gomoku ? 'gomokuDraw' : 'boardMove', { action: gomoku ? 'request' : 'drawRequest' });
+    await wait(() => game().phase === 'finished');
+    assert.equal(game().winnerId, null);
+    service.returnToRoom(code, 'host');
+    await begin();
+    await play();
+  }
+  if (type === 'go') {
+    await send('boardMove', { action: 'scoreRequest' });
+    await wait(() => game().phase === 'scoring');
+  }
+  // Nobody has to agree when a person gives up.
+  await send(gomoku ? 'gomokuResign' : 'boardResign');
+  assert.equal(game().phase, 'finished');
+  assert.equal(game().winnerId, bot);
+});
+
 test('the worker chooses for a bot like for an absent seat, without giving the seat up', async () => {
   const requests = [];
   const service = new RoomsService({
