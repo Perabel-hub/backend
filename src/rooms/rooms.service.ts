@@ -11,6 +11,7 @@ import { giveUpSeat, tableView } from '../games/table/table.js';
 import { readGameOptions } from '../games/game-options.js';
 import type { GameRoom } from './room.types.js';
 import { Injectable, Optional } from '@nestjs/common';
+import { IDLE_MS } from './idle-rooms.js';
 import { MaintenanceState } from './maintenance-state.js';
 import { expireTurn, forfeit } from './match-end.js';
 import { isGameType, isTableGame, minPlayers, playerCounts } from '../games/catalog.js';
@@ -38,6 +39,8 @@ export class RoomsService {
     private readonly accounts = new WeakMap<GameRoom, Map<string, string>>();
     /** Accounts that left a seat of the running match. Another socket does not make them a stranger to it. */
     private readonly leftSeats = new WeakMap<GameRoom, Set<string>>();
+    /** When somebody in the room last did something. Bots and expired turns do not count. */
+    private readonly inputAt = new WeakMap<GameRoom, number>();
     private readonly settings = new RoomSettings();
     private readonly recovery = new RoomRecovery();
     protected readonly rooms = new Map<string, GameRoom>();
@@ -55,6 +58,7 @@ export class RoomsService {
             left: [...(this.leftSeats.get(room) ?? [])],
             kicked: [...(this.kickedAccounts.get(code) ?? [])],
             password: this.settings.reveal(code), paused: this.recovery.paused(room),
+            inputAt: this.inputAt.get(room),
         }, this.view(room, undefined, true) as GameRoom, room.status === 'playing' && !this.isFinished(room));
     }
 
@@ -70,6 +74,7 @@ export class RoomsService {
             this.leftSeats.set(room, new Set(saved.left));
             this.kickedAccounts.set(code, new Set(saved.kicked));
             this.recovery.restore(room, saved.paused);
+            this.inputAt.set(room, saved.inputAt ?? Date.now());
             for (const [id, account] of accounts) {
                 const deadline = room.disconnected?.[id] ?? Date.now() + 60000;
                 this.recovery.suspend(room, id, deadline);
@@ -87,7 +92,21 @@ export class RoomsService {
     closeInactiveRooms() {
         if (this.maintenance.snapshot().mode === 'normal') return [];
         const active = new Set(this.activeRooms().map(room => room.roomCode));
-        const closed = this.findAll().filter(room => !active.has(room.roomCode));
+        return this.close(this.findAll().filter(room => !active.has(room.roomCode)));
+    }
+
+    /** Somebody in the room did something, so it stays open. */
+    touch(code: string) {
+        const room = this.findOne(code);
+        if (room) this.inputAt.set(room, Date.now());
+    }
+
+    closeIdleRooms() {
+        const now = Date.now();
+        return this.close(this.findAll().filter(room => now - (this.inputAt.get(room) ?? now) >= IDLE_MS));
+    }
+
+    private close(closed: GameRoom[]) {
         for (const room of closed) {
             this.settings.remove(room.roomCode);
             this.kickedAccounts.delete(room.roomCode);
@@ -388,6 +407,7 @@ export class RoomsService {
         };
         syncSeats(room);
         this.rooms.set(room.roomCode, room);
+        this.touch(roomCode);
         this.remember(room, hostId, accountId);
         try { this.persist(room); } catch (error) {
             this.rooms.delete(roomCode);
@@ -424,6 +444,7 @@ export class RoomsService {
         else
             room.spectatorIds.push(playerId);
         this.remember(room, playerId, accountId);
+        this.touch(roomCode);
         syncSeats(room);
         try { this.persist(room); } catch (error) {
             this.leave(roomCode, playerId);
