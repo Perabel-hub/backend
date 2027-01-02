@@ -25,8 +25,8 @@ const SPECS: Record<GameType, Specs> = {
     janggi: duel,
     chess: duel,
     othello: duel,
-    yacht: { seating, rules: pick('yacht', 'yacht', 'yahtzee'), rolls: pick(3, 2, 3, 4), bonus: flag(true) },
-    skullking: { seating, rounds: pick(10, 5, 7, 10), scoring: pick('classic', 'classic', 'rascal'), expansion: flag(false), openHands },
+    yacht: { seating },
+    skullking: { seating: pick('random', 'seat', 'random'), rounds: pick(10, 5, 7, 10), expansion: flag(false), openHands },
     tichu: { seating, target: pick(1000, 300, 500, 1000), grand: flag(true), openHands },
     mahjong: {
         seating, length: pick('east', 'east', 'south'), start: pick(25000, 25000, 30000, 35000),

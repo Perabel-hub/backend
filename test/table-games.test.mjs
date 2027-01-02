@@ -33,7 +33,7 @@ function setup({ gameType = 'skullking', players = ['a', 'b', 'c'], maxPlayer = 
     },
   };
   const service = new RoomsService(transport);
-  const room = service.create('table', players[0], maxPlayer, gameType, { gameOptions: options });
+  const room = service.create('table', players[0], maxPlayer, gameType, { gameOptions: { seating: 'seat', ...options } });
   for (const id of players.slice(1)) service.join(room.roomCode, id);
   return { service, room, requests, code: room.roomCode, start: () => service.gameCommand(room.roomCode, players[0], 'start') };
 }
@@ -83,8 +83,8 @@ test('seats follow the game and the size of the room', () => {
 
 test('changing options keeps the others and never breaks the room', () => {
   const { service, room, code } = setup({ options: { rounds: 7 } });
-  service.configureRoom(code, 'a', { name: 'x', maxPlayers: 8, gameOptions: { scoring: 'rascal', turnSeconds: 90 } });
-  assert.deepEqual(room.gameOptions, { seating: 'seat', rounds: 7, scoring: 'rascal', expansion: false, openHands: false, turnSeconds: 90 });
+  service.configureRoom(code, 'a', { name: 'x', maxPlayers: 8, gameOptions: { seating: 'seat', scoring: 'rascal', turnSeconds: 90 } });
+  assert.deepEqual(room.gameOptions, { seating: 'seat', rounds: 7, expansion: false, openHands: false, turnSeconds: 90 });
   assert.throws(() => service.configureRoom(code, 'a', { name: 'y', maxPlayers: 8, gameOptions: { rounds: 9 } }));
   assert.equal(room.name, 'x');
   service.configureRoom(code, 'a', { name: 'x', maxPlayers: 3 });
@@ -210,6 +210,13 @@ test('only an allowed number of players can start', async () => {
   await start();
 });
 
+test('Skull King seats its players at random unless the host wants something else', () => {
+  for (const type of GAME_TYPES) assert.equal(readGameOptions(type).seating, type === 'skullking' ? 'random' : 'seat');
+  assert.equal(readGameOptions('skullking', { seating: 'seat' }).seating, 'seat');
+  // An older page may still send the scoring that is gone.
+  assert.equal('scoring' in readGameOptions('skullking', { scoring: 'rascal' }), false);
+});
+
 test('random seating keeps the same players', async () => {
   const players = ['a', 'b', 'c', 'd', 'e', 'f'];
   const orders = new Set();
@@ -283,4 +290,15 @@ test('undo can be switched off for board games', async () => {
     await assert.rejects(service.gameCommand(room.roomCode, 'a', 'boardMove',
       { id: room.boardGame.id, moveNumber: 0, action: 'undoRequest' }), /무르기를 허용하지/);
   }
+});
+
+test('yacht can be played alone, and nobody wins when the only player leaves', async () => {
+  const { service, room, start, code } = setup({ gameType: 'yacht', maxPlayer: 2, players: ['a'] });
+  await start();
+  assert.deepEqual(room.tableGame.players, ['a']);
+  service.join(code, 'watcher');
+  service.leave(code, 'a');
+  assert.equal(room.tableGame.phase, 'finished');
+  assert.deepEqual(room.tableGame.winnerIds, []);
+  assert.equal(room.tableGame.result, '참가자가 나가 게임이 끝났어요.');
 });
