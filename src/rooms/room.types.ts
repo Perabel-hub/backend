@@ -1,3 +1,4 @@
+import type { Level } from '../bots/level.js';
 import type { GomokuState } from '../games/gomoku/gomoku.types.js';
 import type { GameType } from '../games/catalog.js';
 import type { GameOptions } from '../games/game-options.js';
@@ -12,6 +13,8 @@ export interface GameRoom {
     memberProfiles?: Record<string, {
         name: string;
         photo: string;
+        /** The level of a bot. */
+        bot?: Level;
     }>;
     chat: {
         id: string;

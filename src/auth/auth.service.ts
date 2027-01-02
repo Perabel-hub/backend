@@ -135,13 +135,9 @@ export class AuthService implements OnModuleInit {
   private isAdmin(userId: string) {
     return adminUserIds(this.config.get('ADMIN_USER_IDS')).includes(userId.toLowerCase());
   }
-  /** Test bots are for administrators, and only on a server that turns them on. */
-  mayUseTestBots(userId: string) {
-    return this.config.get('TEST_BOTS') === 'true' && this.isAdmin(userId);
-  }
   async session(refreshToken: string) {
     const { user } = await this.refreshSession(refreshToken);
-    return { authenticated: true, userId: accountId(user), isAdmin: this.isAdmin(accountId(user)), ...(this.mayUseTestBots(accountId(user)) ? { testBots: true } : {}), ...(user.bio !== undefined ? { bio: user.bio } : {}), ...(user.nickname ? { nickname: user.nickname } : {}), ...(user.profileImageKey ? { photo: this.storage.url(user.profileImageKey) } : {}) };
+    return { authenticated: true, userId: accountId(user), isAdmin: this.isAdmin(accountId(user)), ...(user.bio !== undefined ? { bio: user.bio } : {}), ...(user.nickname ? { nickname: user.nickname } : {}), ...(user.profileImageKey ? { photo: this.storage.url(user.profileImageKey) } : {}) };
   }
   async adminAccounts(userIds: string[]) {
     const [registeredUsers, users] = await Promise.all([

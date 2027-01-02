@@ -6,7 +6,7 @@ import type { GomokuState } from './gomoku/gomoku.types.js';
 import type { TableState } from './table/table.types.js';
 
 /**
- * Test bots play so that every feature of a game shows up, not to win.
+ * Simple moves for when a bot could not think (see src/bots) or its move was refused.
  * The worker checks each command like that of a person. A table game may return nothing:
  * then the worker chooses the move, as it does for a player who ran out of time.
  */
