@@ -9,8 +9,11 @@ import type { RoomsService } from './rooms.service.js';
 
 /** A bot takes this long over every step, like a person would. Where many answer at once, only the first one does. */
 const TURN_MS = 1000, TOGETHER_MS = 400, RETRY_MS = 2000;
-/** How long the screens show what has just happened. People cannot go on before that, so a bot only starts to hesitate then. */
-const SHOW_MS: Record<string, number> = { 'yacht roll': 2700, 'yutnori throw': 2100, deal: 1200 };
+/**
+ * How long the screens show what has just happened. People cannot go on before that, so a bot only starts to hesitate then.
+ * Dice of yacht tumble for up to 2.7 seconds; the rest is for screens that get or draw the throw a little later.
+ */
+const SHOW_MS: Record<string, number> = { 'yacht roll': 3200, 'yutnori throw': 2100, deal: 1200 };
 const MOVE_MS = 400, PIECE_MS = 600;
 /** Every line of yacht has a show of its own, as in `games/yacht/effects/presets/timings.ts` of the frontend. */
 const YACHT_MS: Record<string, number> = {

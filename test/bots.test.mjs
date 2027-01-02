@@ -197,13 +197,13 @@ test('a bot waits until everybody has seen the last throw, and then for about a 
   const room = service.create('room', 'host', 2, 'yacht'), code = room.roomCode;
   service.addBots(code, 'host', false);
   await service.gameCommand(code, 'host', 'start');
-  // A tenth of the usual time: 100 ms for the first throw, then 270 + 100 ms.
+  // A tenth of the usual time: 100 ms for the first throw, then 320 + 100 ms.
   const driver = new BotDriver(service, () => driver.schedule(room), 0.1), began = Date.now();
   driver.schedule(room);
   await settled(() => times.length === 2);
   driver.destroy();
   assert.ok(times[0] - began >= 95);
-  assert.ok(times[1] - times[0] >= 360, `${times[1] - times[0]} ms`);
+  assert.ok(times[1] - times[0] >= 410, `${times[1] - times[0]} ms`);
 });
 
 test('a bot lets the show of a yacht line end before it throws', async () => {
