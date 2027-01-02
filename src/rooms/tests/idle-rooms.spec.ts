@@ -13,7 +13,7 @@ describe('rooms without input', () => {
         vi.setSystemTime(1000);
         sockets.clear();
         service = new RoomsService();
-        gateway = new RoomsGateway(service, { verify: async () => ({}) } as never, { socket() {} } as never);
+        gateway = new RoomsGateway(service, { verify: async () => ({ expiresAt: Infinity }) } as never, { socket() {} } as never);
         const server = { use() {}, emit() {}, to: () => ({ emit() {} }), sockets: { sockets } } as unknown as Server;
         gateway.server = server;
         gateway.afterInit(server);
