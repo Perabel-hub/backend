@@ -12,6 +12,20 @@ const TURN_MS = 1000, TOGETHER_MS = 400, RETRY_MS = 2000;
 /** How long the screens show what has just happened. People cannot go on before that, so a bot only starts to hesitate then. */
 const SHOW_MS: Record<string, number> = { 'yacht roll': 2700, 'yutnori throw': 2100, deal: 1200 };
 const MOVE_MS = 400, PIECE_MS = 600;
+/** Every line of yacht has a show of its own, as in `games/yacht/effects/presets/timings.ts` of the frontend. */
+const YACHT_MS: Record<string, number> = {
+    ones: 1660, twos: 1710, threes: 1760, fours: 1760, fives: 1810, sixes: 1860, choice: 1860,
+    fourKind: 2310, fullHouse: 2490, smallStraight: 2240, largeStraight: 2740, yacht: 3610,
+};
+const YACHT_ZERO_MS = 420, YACHT_BONUS_MS = 2160, YACHT_UPPER = ['ones', 'twos', 'threes', 'fours', 'fives', 'sixes'], YACHT_BONUS_FROM = 63;
+type YachtScore = { seat: number; category: string; points: number };
+type YachtView = { cards: Record<string, number>[]; bonus?: number[] };
+/** The points fly to the sheet, and after them the bonus if this line has just brought it. */
+function yachtMs({ seat, category, points }: YachtScore, { cards, bonus }: YachtView) {
+    const upper = YACHT_UPPER.reduce((sum, one) => sum + (cards[seat]?.[one] ?? 0), 0);
+    const earned = !!bonus?.[seat] && YACHT_UPPER.includes(category) && upper - points < YACHT_BONUS_FROM;
+    return (points ? YACHT_MS[category] ?? 0 : YACHT_ZERO_MS) + (earned ? YACHT_BONUS_MS : 0);
+}
 /** In some games a bot visibly ponders: on top of the second, half of this up to one and a half times this. */
 const PONDER_MS: Record<string, number> = { skullking: 1000 };
 /** The worker may refuse a move that is only forbidden by a rule of its own, such as a double three. */
@@ -35,6 +49,7 @@ function shown(room: GameRoom) {
     if (!table) return { key: `${moves}`, ms: moves ? PIECE_MS : 0 };
     const event = table.log.at(-1) as { n?: number; kind?: string; path?: unknown[] } | undefined;
     const kind = event?.kind ?? '', steps = Array.isArray(event?.path) ? event.path.length : 1;
+    if (table.type === 'yacht' && kind === 'score') return { key: `${table.id} ${event?.n}`, ms: yachtMs(event as unknown as YachtScore, table.view as unknown as YachtView) };
     return { key: `${table.id} ${event?.n}`, ms: event ? SHOW_MS[`${table.type} ${kind}`] ?? SHOW_MS[kind] ?? MOVE_MS * steps : 0 };
 }
 
