@@ -12,6 +12,8 @@ export type Checkpoint = {
     password: string;
     paused?: number;
     accepted?: string[];
+    /** When somebody in the room last did something. */
+    inputAt?: number;
 };
 type Row = { code: string; owner: string; version: string; body: string; summary: string };
 export type Summary = GameRoom & { owner: string; active: boolean };

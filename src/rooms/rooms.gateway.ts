@@ -13,6 +13,7 @@ import { SocketSessions } from './socket-sessions.js';
 import { RoomDeadlines } from './room-deadlines.js';
 import { BotDriver } from './bot-driver.js';
 import { isBot } from './bots.js';
+import { IDLE_SWEEP_MS, isInput } from './idle-rooms.js';
 @WebSocketGateway({
     cors: {
         origin: (origin, callback) => {
@@ -29,6 +30,7 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
     private shuttingDown = false;
     private readonly logger = new Logger(RoomsGateway.name);
     private maintenanceTimer?: ReturnType<typeof setInterval>;
+    private idleTimer?: ReturnType<typeof setInterval>;
     private maintenanceQueue: Promise<unknown> = Promise.resolve();
     private maintenanceTickPending = false;
     private readonly recoveries = new Map<string, {
@@ -174,6 +176,11 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
             void this.queueMaintenance(() => this.sweepMaintenance()).catch(error => this.logger.error('Maintenance sweep failed', error)).finally(() => { this.maintenanceTickPending = false; });
         }, 1000);
         this.maintenanceTimer.unref();
+        this.idleTimer = setInterval(() => {
+            if (this.shuttingDown) return;
+            void this.queueMaintenance(() => this.sweepIdle()).catch(error => this.logger.error('Idle sweep failed', error));
+        }, IDLE_SWEEP_MS);
+        this.idleTimer.unref();
     }
 
     @SubscribeMessage('auth:refresh')
@@ -183,6 +190,10 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
 
     handleConnection(client: Socket) {
         this.sessions.handleConnection(client);
+        if (!client.data.guest) client.use(([event], next) => {
+            if (client.data.roomCode && isInput(event)) this.roomsService.touch(client.data.roomCode);
+            next();
+        });
         if (client.handshake?.query?.delta === '1') void client.join('delta-v1');
         client.emit('server:maintenance', this.roomsService.maintenance.snapshot());
     }
@@ -205,7 +216,21 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
 
     private async sweepMaintenance() {
         if (this.roomsService.maintenance.snapshot().mode === 'normal') return;
-        const closed = this.roomsService.closeInactiveRooms();
+        await this.sendAway(this.roomsService.closeInactiveRooms(), 'room:maintenance-closed');
+        const directory = this.roomsService.directory;
+        if ((!directory || (directory.routes().live === directory.slot && !directory.list().length)) &&
+            this.roomsService.activeRooms().length === 0 && this.roomsService.maintenance.snapshot().mode === 'draining') {
+            await this.roomsService.maintenance.set('maintenance');
+            this.server.emit('server:maintenance', this.roomsService.maintenance.snapshot());
+        }
+    }
+
+    private async sweepIdle() {
+        await this.sendAway(this.roomsService.closeIdleRooms(), 'room:idle-closed');
+    }
+
+    /** Takes everybody out of rooms that the server has closed and tells them why. */
+    private async sendAway(closed: GameRoom[], event: 'room:maintenance-closed' | 'room:idle-closed') {
         for (const room of closed) {
             this.deadlines.cancel(room.roomCode);
             this.bots.cancel(room.roomCode);
@@ -220,19 +245,14 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
                 if (!client) continue;
                 if (client.data.roomCode === room.roomCode) delete client.data.roomCode;
                 await client.leave(room.roomCode);
+                this.frames.forget(client);
                 if (client.connected) {
                     await client.join('lobby');
-                    client.emit('room:maintenance-closed', { roomCode: room.roomCode });
+                    client.emit(event, { roomCode: room.roomCode });
                 }
             }
         }
         if (closed.length) this.broadcastList();
-        const directory = this.roomsService.directory;
-        if ((!directory || (directory.routes().live === directory.slot && !directory.list().length)) &&
-            this.roomsService.activeRooms().length === 0 && this.roomsService.maintenance.snapshot().mode === 'draining') {
-            await this.roomsService.maintenance.set('maintenance');
-            this.server.emit('server:maintenance', this.roomsService.maintenance.snapshot());
-        }
     }
 
     @SubscribeMessage('room:create')
@@ -498,6 +518,7 @@ export class RoomsGateway implements OnGatewayDisconnect, OnGatewayConnection, O
     onModuleDestroy() {
         this.shuttingDown = true;
         clearInterval(this.maintenanceTimer);
+        clearInterval(this.idleTimer);
         clearInterval(this.pulse);
         this.recoveries.forEach((entry) => clearTimeout(entry.timer));
         this.recoveries.clear();

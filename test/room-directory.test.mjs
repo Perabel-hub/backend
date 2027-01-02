@@ -98,6 +98,21 @@ test('confirmed command identifiers survive restart and socket identity changes'
     await assert.rejects(next.gameCommand(room.roomCode,'next','start',command));
 });
 
+test('a restart does not give a room without input another 30 minutes',async t=>{
+    t.mock.timers.enable({apis:['Date'],now:Date.now()});
+    const {open}=fixture(t);
+    const service=open('a');
+    const room=service.create('one','first',2);
+    t.mock.timers.tick(20*60_000);
+    service.persist(room);
+    const next=open('a');
+    await next.restore(()=>{});
+    assert.deepEqual(next.closeIdleRooms(),[]);
+    t.mock.timers.tick(10*60_000);
+    assert.deepEqual(next.closeIdleRooms().map(closed=>closed.roomCode),[room.roomCode]);
+    assert.deepEqual(next.directory.list(),[]);
+});
+
 test('incremental updates stay per viewer and remove hidden fields on role change',async()=>{
     const {RoomFrames}=await import('../dist/rooms/state/frames.js');
     const frames=new RoomFrames(), first={},second={};
