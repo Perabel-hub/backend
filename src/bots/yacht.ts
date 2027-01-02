@@ -2,7 +2,7 @@ import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gauss, type Level } from './level.js';
-import { categories, score, UPPER, type Category, type Ruleset } from './rules/yacht.js';
+import { CATEGORIES, score, UPPER, type Category } from './rules/yacht.js';
 
 /** What everybody sees of the match. The rules belong to the perabel-yacht worker. */
 export interface YachtView {
@@ -10,7 +10,6 @@ export interface YachtView {
     rollsLeft: number;
     cards: Partial<Record<Category, number>>[];
 }
-export interface YachtOptions { rules: Ruleset; rolls: number; bonus: boolean }
 
 /** Every way to hold up to five dice, as sorted lists, in the order of their number. */
 const KEEPS: number[][] = [[]];
@@ -21,11 +20,11 @@ const FULL = KEEPS.findIndex(keep => keep.length === 5), COUNT = KEEPS.length;
 /** With one more die of each face, and with one die less. */
 const MORE = Int16Array.from(KEEPS.slice(0, FULL).flatMap(keep => [1, 2, 3, 4, 5, 6].map(face => indexOf([...keep, face]))));
 const LESS = KEEPS.map(keep => [...new Set(keep)].map(face => { const rest = [...keep]; rest.splice(rest.indexOf(face), 1); return indexOf(rest); }));
-const BONUS_FROM = 63, BONUS = 35, WIDE = BONUS_FROM + 1;
+const ROLLS = 3, BONUS_FROM = 63, BONUS = 35, WIDE = BONUS_FROM + 1;
 
 /** The expected points from every card until its end, for somebody who always chooses best. */
 class Plan {
-    private readonly list: readonly Category[];
+    private readonly list: readonly Category[] = CATEGORIES;
     private readonly points: Float64Array[];
     /** How much each category adds towards the bonus. */
     private readonly adds: Uint8Array[];
@@ -36,14 +35,13 @@ class Plan {
     private readonly held = new Float64Array(COUNT);
     private readonly top = new Float64Array(COUNT);
 
-    constructor(private readonly options: YachtOptions) {
-        this.list = categories(options.rules);
-        this.points = this.list.map(category => Float64Array.from(KEEPS, (dice, i) => i < FULL ? 0 : score(category, dice, options.rules)));
+    /** Without the bonus the sum of the upper half does not matter. */
+    constructor(bonus: boolean) {
+        this.points = this.list.map(category => Float64Array.from(KEEPS, (dice, i) => i < FULL ? 0 : score(category, dice)));
         this.adds = this.list.map((category, c) => Uint8Array.from(KEEPS, (_, i) => i >= FULL && (UPPER as readonly string[]).includes(category) ? this.points[c][i] : 0));
-        // Without the bonus the sum of the upper half does not matter.
-        this.uppers = options.bonus ? WIDE : 1;
+        this.uppers = bonus ? WIDE : 1;
         this.value = new Float32Array((1 << this.list.length) * this.uppers);
-        this.file = join(tmpdir(), `perabel-yacht-${options.rules}-${options.rolls}-${Number(options.bonus)}.bin`);
+        this.file = join(tmpdir(), `perabel-yacht-${Number(bonus)}.bin`);
         // The large plans are kept on the disk of this server, so that they are worked out once.
         try {
             const saved = readFileSync(this.file);
@@ -53,7 +51,7 @@ class Plan {
     /** Works the plan out. Stops after every card so that something else can be done in between. */
     *build() {
         if (this.saved) return;
-        const { options, file } = this;
+        const { file } = this;
         // A card with more filled categories always has the larger number.
         for (let card = (1 << this.list.length) - 2; card >= 0; card--) {
             let reach = 0;
@@ -61,7 +59,7 @@ class Plan {
             for (let upper = 0; upper < this.uppers; upper++) {
                 if (upper > reach) break;
                 this.ends(card, upper, this.held);
-                for (let roll = 1; roll < options.rolls; roll++) { this.mean(this.held); this.best(this.held, this.held); }
+                for (let roll = 1; roll < ROLLS; roll++) { this.mean(this.held); this.best(this.held, this.held); }
                 this.mean(this.held);
                 this.value[card * this.uppers + upper] = this.held[0];
             }
@@ -128,46 +126,40 @@ class Plan {
         return { scores, holds };
     }
 }
-/** Working a plan out takes seconds for the full card, so the last ones are kept. */
-const plans = new Map<string, Plan>();
-const pending = new Map<string, Promise<void>>();
+/** Working the plan with the bonus out takes seconds, so both are kept. */
+const plans = new Map<boolean, Plan>();
+const pending = new Map<boolean, Promise<void>>();
 // People know the bonus is there, but only the best bot counts on it exactly.
-const wanted = (options: YachtOptions, level: Level) => level === 'hard' ? options : { ...options, bonus: false };
-const keyOf = ({ rules, rolls, bonus }: YachtOptions) => JSON.stringify([rules, rolls, bonus]);
-function keep(key: string, plan: Plan) {
-    plans.delete(key);
-    plans.set(key, plan);
-    if (plans.size > 3) plans.delete(plans.keys().next().value!);
+const exact = (level: Level) => level === 'hard';
+function planFor(bonus: boolean) {
+    const known = plans.get(bonus);
+    if (known) return known;
+    const plan = new Plan(bonus);
+    for (const _ of plan.build());
+    plans.set(bonus, plan);
     return plan;
 }
-function planFor(options: YachtOptions) {
-    const key = keyOf(options), known = plans.get(key);
-    if (known) return keep(key, known);
-    const plan = new Plan(options);
-    for (const _ of plan.build());
-    return keep(key, plan);
-}
 /** Works out the plan that a bot will need in short steps, so that the bots of other rooms can think in between. */
-export function prepareYacht(options: YachtOptions, level: Level): Promise<void> {
-    const plain = wanted(options, level), key = keyOf(plain);
-    if (plans.has(key)) return Promise.resolve();
-    const running = pending.get(key);
+export function prepareYacht(level: Level): Promise<void> {
+    const bonus = exact(level);
+    if (plans.has(bonus)) return Promise.resolve();
+    const running = pending.get(bonus);
     if (running) return running;
     const work = (async () => {
-        const plan = new Plan(plain), steps = plan.build();
+        const plan = new Plan(bonus), steps = plan.build();
         for (let done = false; !done;) {
             for (const until = Date.now() + 15; !done && Date.now() < until;) done = !!steps.next().done;
             await new Promise(resolve => setImmediate(resolve));
         }
-        keep(key, plan);
-    })().finally(() => pending.delete(key));
-    pending.set(key, work);
+        plans.set(bonus, plan);
+    })().finally(() => pending.delete(bonus));
+    pending.set(bonus, work);
     return work;
 }
 
-export function playYacht(view: YachtView, seat: number, options: YachtOptions, level: Level) {
+export function playYacht(view: YachtView, seat: number, level: Level) {
     if (!view.dice.length) return { type: 'roll' };
-    const plan = planFor(wanted(options, level));
+    const plan = planFor(exact(level));
     const { scores, holds } = plan.choices(view.cards[seat], view.dice, view.rollsLeft);
     const blur = level === 'easy' ? 2.8 : level === 'medium' ? 1.5 : 0;
     const seen = <T extends { worth: number }>(list: T[]) =>

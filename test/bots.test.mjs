@@ -181,7 +181,7 @@ test('a bot waits until everybody has seen the last throw, and then for about a 
       if (operation === 'start') Object.assign(next, { status: 'playing', tableGame: {
         id: 'game', type: 'yacht', phase: 'playing', players: next.players, stage: 'play', step: 1, turnIds: [next.players[1]],
         turnSeconds: 0, startedAt: 1, finishedAt: null, absent: [], scores: [0, 0], winnerIds: [], result: '', log,
-        options: { rules: 'yacht', rolls: 3, bonus: false }, view: { dice: [], rollsLeft: 3, cards: [{}, {}] }, hands: [{}, {}], secret: {},
+        options: {}, view: { dice: [], rollsLeft: 3, cards: [{}, {}] }, hands: [{}, {}], secret: {},
       } });
       else {
         times.push(Date.now());
@@ -215,7 +215,7 @@ test('the plan for a yacht card does not keep the bots of other rooms waiting', 
     const room = service.create('room', 'a', 2, 'othello');
     service.join(room.roomCode, 'b');
     await service.gameCommand(room.roomCode, 'a', 'start');
-    const done = [], table = { id: 'y', type: 'yacht', stage: 'play', step: 1, players: ['a'], options: { rules: 'yacht', rolls: 3, bonus: true }, view: { dice: [6, 6, 6, 2, 1], rollsLeft: 2, cards: [{}] } };
+    const done = [], table = { id: 'y', type: 'yacht', stage: 'play', step: 1, players: ['a'], options: {}, view: { dice: [6, 6, 6, 2, 1], rollsLeft: 2, cards: [{}] } };
     const [yacht, othello] = await Promise.all([
       thinker.think({ id: 'a', level: 'hard', ms: 50, table }).finally(() => done.push('yacht')),
       thinker.think({ id: room.boardGame.turnId, level: 'easy', ms: 50, board: room.boardGame }).finally(() => done.push('othello')),

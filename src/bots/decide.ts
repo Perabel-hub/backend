@@ -27,10 +27,10 @@ export interface Question {
     table?: ReturnType<typeof tableView>;
 }
 
-/** What has to be worked out before a decision. Only yacht needs this, once for each set of rules. */
+/** What has to be worked out before a decision. Only yacht needs this, once. */
 export async function prepare({ table, level }: Question) {
     if (table?.type !== 'yacht') return;
-    const ready = prepareYacht(table.options as never, level);
+    const ready = prepareYacht(level);
     // The first throw needs no thought, so the plan can be made meanwhile.
     if ((table.view as { dice: number[] }).dice.length) await ready;
     else ready.catch(() => {});
@@ -103,7 +103,7 @@ function count(g: BoardState, id: string, ms: number): object {
 function tableAction(t: NonNullable<Question['table']>, seat: number, id: string, level: Level, ms: number): object | null {
     const view = t.view as never, hand = t.hand as never, options = t.options as never, log = t.log as never, round = `${t.id} ${id}`;
     switch (t.type) {
-        case 'yacht': return playYacht(view, seat, options, level);
+        case 'yacht': return playYacht(view, seat, level);
         case 'quoridor': return playQuoridor(view, seat, level, ms);
         case 'yutnori': return playYutnori(view, seat, t.stage, options, level, ms);
         case 'skullking': return playSkullking(view, hand, seat, t.stage, round, log, t.options.expansion === true, level, ms);
