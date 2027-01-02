@@ -20,7 +20,8 @@ const duel: Specs = { seating, undo: flag(true) };
  * Gomoku and go keep their older dedicated fields next to these.
  */
 const SPECS: Record<GameType, Specs> = {
-    gomoku: { seating },
+    /** `rows`: for practice, threes and fours are marked for everyone. Only the page reads it. */
+    gomoku: { seating, rows: flag(false) },
     go: duel,
     janggi: duel,
     chess: duel,

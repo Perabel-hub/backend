@@ -217,6 +217,20 @@ test('Skull King seats its players at random unless the host wants something els
   assert.equal('scoring' in readGameOptions('skullking', { scoring: 'rascal' }), false);
 });
 
+test('only the host marks threes and fours for a Gomoku room, and only before the match', () => {
+  const { service, room, code } = setup({ gameType: 'gomoku' }), set = (actor, rows) => service.configureRoom(code, actor, { name: 'x', maxPlayers: 8, gameOptions: { rows } });
+  assert.equal(room.gameOptions.rows, false);
+  assert.throws(() => set('b', true), /방장/);
+  assert.throws(() => set('a', 'yes'));
+  set('a', true);
+  for (const id of ['a', 'b', 'c']) assert.equal(service.view(room, id).gameOptions.rows, true);
+  service.configureRoom(code, 'a', { name: 'y', maxPlayers: 8 });
+  assert.equal(room.gameOptions.rows, true, 'other settings leave it alone');
+  room.status = 'playing';
+  assert.throws(() => set('a', false));
+  assert.equal(room.gameOptions.rows, true);
+});
+
 test('random seating keeps the same players', async () => {
   const players = ['a', 'b', 'c', 'd', 'e', 'f'];
   const orders = new Set();
