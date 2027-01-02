@@ -181,7 +181,7 @@ test('a bot waits until everybody has seen the last throw, and then for about a 
       if (operation === 'start') Object.assign(next, { status: 'playing', tableGame: {
         id: 'game', type: 'yacht', phase: 'playing', players: next.players, stage: 'play', step: 1, turnIds: [next.players[1]],
         turnSeconds: 0, startedAt: 1, finishedAt: null, absent: [], scores: [0, 0], winnerIds: [], result: '', log,
-        options: { rules: 'yacht', rolls: 3, bonus: false }, view: { dice: [], rollsLeft: 3, cards: [{}, {}] }, hands: [{}, {}], secret: {},
+        options: {}, view: { dice: [], rollsLeft: 3, cards: [{}, {}] }, hands: [{}, {}], secret: {},
       } });
       else {
         times.push(Date.now());
