@@ -173,6 +173,39 @@ test('the worker chooses for a bot like for an absent seat, without giving the s
   await assert.rejects(service.playForBot(code, room.players.find(isBot)), /차례/);
 });
 
+test('a bot waits until everybody has seen the last throw, and then for about a second', async () => {
+  const times = [], log = [];
+  const service = new RoomsService({
+    async request({ room, operation, data }) {
+      const next = structuredClone(room);
+      if (operation === 'start') Object.assign(next, { status: 'playing', tableGame: {
+        id: 'game', type: 'yacht', phase: 'playing', players: next.players, stage: 'play', step: 1, turnIds: [next.players[1]],
+        turnSeconds: 0, startedAt: 1, finishedAt: null, absent: [], scores: [0, 0], winnerIds: [], result: '', log,
+        options: { rules: 'yacht', rolls: 3, bonus: false }, view: { dice: [], rollsLeft: 3, cards: [{}, {}] }, hands: [{}, {}], secret: {},
+      } });
+      else {
+        times.push(Date.now());
+        const table = next.tableGame;
+        table.step++;
+        table.log = [{ n: times.length, kind: data.action.type }];
+        Object.assign(table.view, { dice: [6, 6, 6, 6, 6], rollsLeft: 0 });
+        if (data.action.type === 'score') table.turnIds = [next.players[0]];
+      }
+      return next;
+    },
+  });
+  const room = service.create('room', 'host', 2, 'yacht'), code = room.roomCode;
+  service.addBots(code, 'host', false);
+  await service.gameCommand(code, 'host', 'start');
+  // A tenth of the usual time: 100 ms for the first throw, then 270 + 100 ms.
+  const driver = new BotDriver(service, () => driver.schedule(room), 0.1), began = Date.now();
+  driver.schedule(room);
+  await settled(() => times.length === 2);
+  driver.destroy();
+  assert.ok(times[0] - began >= 95);
+  assert.ok(times[1] - times[0] >= 360, `${times[1] - times[0]} ms`);
+});
+
 test('the plan for a yacht card does not keep the bots of other rooms waiting', async () => {
   // Another folder for temporary files, so that no finished plan is found.
   const before = process.env.TMPDIR, folder = mkdtempSync(join(tmpdir(), 'bots-'));
