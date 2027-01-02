@@ -6,16 +6,16 @@ import { LocalRoomsService } from '../dist/testing/local-rooms.service.js';
 import { RoomsGateway } from '../dist/rooms/rooms.gateway.js';
 import { BotDriver } from '../dist/rooms/bot-driver.js';
 import { isBot } from '../dist/rooms/bots.js';
-import { AuthService } from '../dist/auth/auth.service.js';
+import { Thinker } from '../dist/bots/thinker.js';
 import { activeGame } from '../dist/rooms/game-snapshot.js';
 import { GAME_TYPES, maxPlayers, playerCounts } from '../dist/games/catalog.js';
 
-const settled = async (done, turns = 4000) => {
-  for (let i = 0; i < turns && !done(); i++) await new Promise(resolve => setTimeout(resolve, 0));
+const settled = async (done, ms = 20_000) => {
+  for (const end = Date.now() + ms; Date.now() < end && !done();) await new Promise(resolve => setTimeout(resolve, 2));
   assert.ok(done(), 'the bots stopped');
 };
 
-test('an administrator who hosts the room fills the seats of every game', () => {
+test('the host fills the seats of every game', () => {
   const service = new RoomsService({});
   for (const type of GAME_TYPES) {
     const { roomCode } = service.create('room', 'host', 16, type);
@@ -63,10 +63,6 @@ test('bots never host, watch or keep a room open', () => {
   service.changeRole(code, 'host', 'spectator', bot);
   assert.equal(service.members(room).includes(bot), false);
   assert.equal(room.memberProfiles[bot], undefined);
-  service.selectGame(code, 'host', 'chess');
-  assert.equal(room.players.length, 2);
-  assert.equal(room.spectatorIds.some(isBot), false);
-  service.selectGame(code, 'host', 'mighty');
   service.addBots(code, 'host', true);
   service.leave(code, 'host');
   assert.equal(room.hostId, 'guest');
@@ -74,17 +70,49 @@ test('bots never host, watch or keep a room open', () => {
   assert.equal(service.findOne(code), undefined);
 });
 
-for (const type of ['gomoku', 'chess', 'janggi', 'othello', 'go']) test(`bots finish a match of ${type} and people do not wait for them`, async () => {
+test('a bot has the level that the host chose, and its name says so', () => {
+  const service = new RoomsService({});
+  const room = service.create('room', 'host', 8, 'skullking'), code = room.roomCode;
+  for (const level of ['easy', 'hard', 'hard', undefined]) service.addBots(code, 'host', false, undefined, level);
+  assert.deepEqual(room.players.slice(1).map(id => room.memberProfiles[id]), [
+    { name: '초급 봇 1', photo: '', bot: 'easy' }, { name: '고급 봇 1', photo: '', bot: 'hard' },
+    { name: '고급 봇 2', photo: '', bot: 'hard' }, { name: '중급 봇 1', photo: '', bot: 'medium' },
+  ]);
+  for (const level of ['best', 1, null]) assert.throws(() => service.addBots(code, 'host', false, undefined, level), /난이도/);
+  service.leave(code, room.players[2]);
+  service.addBots(code, 'host', false, undefined, 'hard');
+  assert.equal(room.memberProfiles[room.players[2]].name, '고급 봇 1');
+  service.addBots(code, 'host', true, undefined, 'easy');
+  assert.deepEqual(room.players.slice(5).map(id => room.memberProfiles[id].bot), ['easy', 'easy', 'easy']);
+});
+
+test('another game starts without the bots of the last one', () => {
+  const service = new RoomsService({});
+  const room = service.create('room', 'host', 8, 'mighty'), code = room.roomCode;
+  service.join(code, 'guest');
+  service.addBots(code, 'host', true, undefined, 'hard');
+  service.selectGame(code, 'host', 'mighty');
+  assert.equal(room.players.length, 5);
+  service.selectGame(code, 'host', 'chess');
+  assert.deepEqual(room.players, ['host', 'guest']);
+  assert.deepEqual(room.gomokuSeats, ['host', 'guest']);
+  assert.equal(Object.keys(room.memberProfiles).some(isBot), false);
+  assert.deepEqual(room.spectatorIds, []);
+});
+
+// With so little time a match of chess or janggi can take hundreds of moves, so the first few are enough there.
+for (const type of ['gomoku', 'chess', 'janggi', 'othello', 'go']) test(`bots play ${type} and people do not wait for them`, async () => {
   const service = new LocalRoomsService();
   const room = service.create('room', 'host', 3, type, { boardSize: 9 }), code = room.roomCode;
   service.changeRole(code, 'host', 'spectator');
-  service.addBots(code, 'host', true);
+  for (const level of ['easy', 'medium']) service.addBots(code, 'host', false, undefined, level);
   const driver = new BotDriver(service, () => driver.schedule(room), 0);
   await service.gameCommand(code, 'host', 'start', { together: true });
   assert.equal(room.loading, undefined);
   driver.schedule(room);
-  await settled(() => activeGame(room)?.phase === 'finished', 20000);
+  await settled(() => activeGame(room)?.phase === 'finished' || (['chess', 'janggi'].includes(type) && activeGame(room).moves.length > 30));
   driver.destroy();
+  if (activeGame(room).phase !== 'finished') return;
   service.returnToRoom(code, 'host');
   assert.equal(room.status, 'watting');
   assert.equal(room.players.length, 2);
@@ -98,13 +126,14 @@ test('a match loads only for people, and bots stand still while somebody is away
   const driver = new BotDriver(service, () => driver.schedule(room), 0);
   await service.gameCommand(code, 'host', 'start', { together: true });
   assert.deepEqual(room.loading.playerIds, ['host']);
-  const idle = async () => { driver.schedule(room); await new Promise(resolve => setTimeout(resolve, 20)); return room.boardGame.moves.length; };
+  const idle = async () => { driver.schedule(room); await new Promise(resolve => setTimeout(resolve, 50)); return room.boardGame.moves.length; };
   assert.equal(await idle(), 0);
   service.loaded(code, 'host', room.boardGame.id);
   service.suspend(code, 'host');
   assert.equal(await idle(), 0);
   service.resume(code, 'host', 'host-2');
-  assert.equal(await idle(), 1);
+  driver.schedule(room);
+  await settled(() => room.boardGame.moves.length === 1);
   assert.equal(room.boardGame.turnId, 'host-2');
   await service.gameCommand(code, 'host-2', 'boardMove', { id: room.boardGame.id, moveNumber: 1, action: 'undoRequest' });
   driver.schedule(room);
@@ -141,26 +170,29 @@ test('the worker chooses for a bot like for an absent seat, without giving the s
   await assert.rejects(service.playForBot(code, room.players.find(isBot)), /차례/);
 });
 
-test('the server refuses bots to everybody but administrators, and everywhere they are not turned on', async () => {
-  const may = (env, id) => AuthService.prototype.mayUseTestBots.call(
-    Object.assign(Object.create(AuthService.prototype), { config: { get: key => env[key] } }), id);
-  assert.equal(may({ TEST_BOTS: 'true', ADMIN_USER_IDS: '12,34' }, '34'), true);
-  assert.equal(may({ TEST_BOTS: 'true', ADMIN_USER_IDS: '12,34' }, '56'), false);
-  assert.equal(may({ TEST_BOTS: 'true', ADMIN_USER_IDS: '' }, '12'), false);
-  assert.equal(may({ ADMIN_USER_IDS: '12' }, '12'), false);
+test('a thread that cannot start answers with an error instead of leaving a bot waiting', async () => {
+  const thinker = new Thinker(new URL('./no-such-file.js', import.meta.url));
+  await assert.rejects(thinker.think({ id: 'bot:1', level: 'easy', ms: 20 }));
+  thinker.destroy();
+});
 
+test('every host may add bots, and nobody else', async () => {
   const service = new RoomsService({});
-  const gateway = new RoomsGateway(service, { mayUseTestBots: id => id === 'admin' }, {});
+  const gateway = new RoomsGateway(service, {}, {});
   gateway.server = { to: () => ({ emit: () => {} }), sockets: { sockets: new Map() } };
   const room = service.create('room', 'socket', 4, 'tichu');
-  const client = userId => ({ id: 'socket', data: { userId, roomCode: room.roomCode } });
-  const refused = await gateway.addBots(client('member'), { fill: true });
+  service.join(room.roomCode, 'guest');
+  const client = id => ({ id, data: { userId: id, roomCode: room.roomCode } });
+  const refused = await gateway.addBots(client('guest'), { fill: true });
   assert.equal(refused.success, false);
-  assert.match(refused.message, /관리자/);
-  assert.equal(room.players.length, 1);
-  assert.equal((await gateway.addBots(client('admin'), { fill: true })).success, true);
+  assert.match(refused.message, /방장/);
+  assert.equal(room.players.length, 2);
+  assert.equal((await gateway.addBots(client('socket'), { level: 'hard', seat: 4 })).success, true);
+  assert.equal(room.memberProfiles[room.gomokuSeats[3]].bot, 'hard');
+  // The page before the levels sends none.
+  assert.equal((await gateway.addBots(client('socket'), { fill: true })).success, true);
   assert.equal(room.players.length, 4);
-  assert.equal((await gateway.kick(client('admin'), { playerId: room.players[3] })).success, true);
+  assert.equal((await gateway.kick(client('socket'), { playerId: room.players[3] })).success, true);
   assert.equal(room.players.length, 3);
   gateway.onModuleDestroy();
 });

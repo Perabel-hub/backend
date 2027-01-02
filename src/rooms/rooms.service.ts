@@ -4,7 +4,7 @@ import { defaultBoardSize, RoomSettings, type InitialSettings } from './room-set
 import { withDrawClock } from './draw-clock.js';
 import { RoomRecovery } from './room-recovery.js';
 import * as roster from './room-members.js';
-import { addBots, dropIdleBots, isBot, isHuman } from './bots.js';
+import { addBots, dropIdleBots, isBot, isHuman, removeBots } from './bots.js';
 import { activeGame, commitGame, gameState } from './game-snapshot.js';
 import { capacity, syncSeats } from './room-seats.js';
 import { giveUpSeat, tableView } from '../games/table/table.js';
@@ -98,11 +98,11 @@ export class RoomsService {
     }
 
 
-    addBots(code: string, actor: string, fill: boolean, seat?: unknown) {
-        return addBots(this.member(code, actor), actor, fill, seat);
+    addBots(code: string, actor: string, fill: boolean, seat?: unknown, level?: unknown) {
+        return addBots(this.member(code, actor), actor, fill, seat, level);
     }
 
-    /** Lets the worker choose for a test bot at a table, as it does for a player who has left. */
+    /** Lets the worker choose for a bot at a table, as it does for a player who has left. */
     playForBot(code: string, bot: string) {
         return this.gameCommand(code, '', 'advance', undefined, bot);
     }
@@ -511,6 +511,7 @@ export class RoomsService {
         if (!isGameType(gameType))
             throw new Error('지원하지 않는 게임이에요.');
         if (room.gameType !== gameType) {
+            removeBots(room);
             room.gameType = gameType;
             room.gameOptions = readGameOptions(gameType);
             // The size of a go board must not carry over to gomoku.
