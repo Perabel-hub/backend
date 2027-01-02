@@ -12,6 +12,8 @@ const TURN_MS = 1000, TOGETHER_MS = 400, RETRY_MS = 2000;
 /** How long the screens show what has just happened. People cannot go on before that, so a bot only starts to hesitate then. */
 const SHOW_MS: Record<string, number> = { 'yacht roll': 2700, 'yutnori throw': 2100, deal: 1200 };
 const MOVE_MS = 400, PIECE_MS = 600;
+/** In some games a bot visibly ponders: on top of the second, half of this up to one and a half times this. */
+const PONDER_MS: Record<string, number> = { skullking: 1000 };
 /** The worker may refuse a move that is only forbidden by a rule of its own, such as a double three. */
 const ATTEMPTS = 5;
 /** Most thinking time of the strongest level. The others need a fraction of it. */
@@ -100,7 +102,8 @@ export class BotDriver {
         const { key, ms } = shown(room), fresh = this.seen.get(room) !== key;
         this.seen.set(room, key);
         const endsAt = (room.gomoku ?? room.boardGame ?? room.tableGame)?.endsAt;
-        const wait = fresh ? ms + TURN_MS : together(room) ? TOGETHER_MS : TURN_MS;
+        const ponder = (PONDER_MS[room.tableGame?.type ?? ''] ?? 0) * (0.5 + Math.random());
+        const wait = fresh ? ms + TURN_MS + ponder : together(room) ? TOGETHER_MS : TURN_MS + ponder;
         return endsAt ? Math.max(0, Math.min(wait, (endsAt - Date.now()) / 2)) : wait;
     }
 
