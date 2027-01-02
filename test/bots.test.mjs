@@ -206,6 +206,35 @@ test('a bot waits until everybody has seen the last throw, and then for about a 
   assert.ok(times[1] - times[0] >= 360, `${times[1] - times[0]} ms`);
 });
 
+test('a bot lets the show of a yacht line end before it throws', async () => {
+  const waits = [];
+  for (const [category, points, upper] of [['yacht', 50, {}], ['yacht', 0, {}], ['sixes', 18, { ones: 3, twos: 6, threes: 9, fours: 12, fives: 15 }]]) {
+    let thrown = 0;
+    const service = new RoomsService({
+      async request({ room, operation }) {
+        const next = structuredClone(room);
+        if (operation === 'start') Object.assign(next, { status: 'playing', tableGame: {
+          id: 'game', type: 'yacht', phase: 'playing', players: next.players, stage: 'play', step: 1, turnIds: [next.players[1]],
+          turnSeconds: 0, startedAt: 1, finishedAt: null, absent: [], scores: [0, 0], winnerIds: [], result: '', log: [{ n: 1, kind: 'score', seat: 0, category, points }],
+          options: {}, view: { dice: [], rollsLeft: 3, cards: [{ ...upper, [category]: points }, {}], bonus: [Object.keys(upper).length ? 35 : 0, 0] }, hands: [{}, {}], secret: {},
+        } });
+        else { thrown = Date.now(); next.tableGame.step++; next.tableGame.turnIds = [next.players[0]]; }
+        return next;
+      },
+    });
+    const room = service.create('room', 'host', 2, 'yacht'), code = room.roomCode;
+    service.addBots(code, 'host', false);
+    await service.gameCommand(code, 'host', 'start');
+    const driver = new BotDriver(service, () => {}, 0.1), began = Date.now();
+    driver.schedule(room);
+    await settled(() => thrown);
+    driver.destroy();
+    waits.push(thrown - began);
+  }
+  // A tenth of 3610, 420 and 1860 + 2160, and the second of thinking.
+  assert.ok(waits[0] >= 455 && waits[1] >= 138 && waits[1] < waits[0] && waits[2] >= 495, `${waits}`);
+});
+
 test('the plan for a yacht card does not keep the bots of other rooms waiting', async () => {
   // Another folder for temporary files, so that no finished plan is found.
   const before = process.env.TMPDIR, folder = mkdtempSync(join(tmpdir(), 'bots-'));
