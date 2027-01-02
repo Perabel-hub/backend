@@ -46,6 +46,8 @@ export interface BoardState {
     drawRequest?: { playerId: string; moveNumber: number; requestId: string; kind?: 'score' } | null;
     setupReady?: string[];
     boardUndoState?: Pick<BoardState, 'board' | 'moves' | 'legalMoves' | 'turnId' | 'passes' | 'captures' | 'check' | 'fen' | 'positions' | 'score'>;
+    /** Against a bot: the state before the last but one move, because a bot has often answered before a person asks for a takeback. */
+    earlierUndo?: Pick<BoardState, 'boardUndoState' | 'undoState'>;
     undoState?: { board: string[]; captures: [number, number]; passes: number; turnId: string; positions: string[] };
     deadStones?: number[];
     scoringApproved?: string[];

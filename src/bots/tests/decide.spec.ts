@@ -38,15 +38,24 @@ describe('bots', () => {
         }
     });
 
-    it('answers requests instead of moving', async () => {
+    it.each(LEVELS)('agrees to every request instead of moving (%s)', async level => {
         const { room } = await started('othello');
         const g = room.boardGame!, [a, b] = g.players;
         g.undoRequest = { playerId: a, moveNumber: 0, requestId: 'r' };
-        expect(decide({ id: b, level: 'hard', ms: 50, board: g })!.data).toMatchObject({ action: 'undoAccept', requestId: 'r' });
-        const chess = (await started('chess')).room.boardGame!;
-        chess.drawRequest = { playerId: chess.players[1], moveNumber: 0, requestId: 'd' };
-        // Nobody gives up half a point in the first position.
-        expect(decide({ id: chess.players[0], level: 'hard', ms: 50, board: chess })!.data).toMatchObject({ action: 'drawReject' });
+        expect(decide({ id: b, level, ms: 50, board: g })!.data).toMatchObject({ action: 'undoAccept', requestId: 'r' });
+        // Even in the first position, where nothing is lost yet.
+        for (const [type, kind] of [['chess'], ['janggi'], ['go'], ['go', 'score']] as const) {
+            const board = (await started(type)).room.boardGame!;
+            board.phase = 'playing';
+            board.drawRequest = { playerId: board.players[1], moveNumber: 0, requestId: 'd', ...(kind ? { kind } : {}) };
+            expect(decide({ id: board.players[0], level, ms: 50, board })!.data).toMatchObject({ action: 'drawAccept', requestId: 'd' });
+        }
+        const gomoku = (await started('gomoku')).room.gomoku!, [black, white] = gomoku.players;
+        gomoku.drawRequest = { id: 'd', playerId: black, moveNumber: 0 };
+        expect(decide({ id: white, level, ms: 50, gomoku })).toMatchObject({ operation: 'gomokuDraw', data: { action: 'accept', requestId: 'd' } });
+        gomoku.drawRequest = null;
+        gomoku.undoRequest = { playerId: black, moveNumber: 0 };
+        expect(decide({ id: white, level, ms: 50, gomoku })).toMatchObject({ operation: 'gomokuUndo', data: { action: 'accept' } });
     });
 
     it('marks dead stones, agrees with a right count and insists on a wrong one only for a while', () => {
