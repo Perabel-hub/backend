@@ -7,8 +7,11 @@ import { isBot, levelOf } from './bots.js';
 import type { GameRoom } from './room.types.js';
 import type { RoomsService } from './rooms.service.js';
 
-/** Long enough to follow a turn, thinking included. Where many answer at once, nobody watches a single one. */
+/** A bot takes this long over every step, like a person would. Where many answer at once, only the first one does. */
 const TURN_MS = 1000, TOGETHER_MS = 400, RETRY_MS = 2000;
+/** How long the screens show what has just happened. People cannot go on before that, so a bot only starts to hesitate then. */
+const SHOW_MS: Record<string, number> = { 'yacht roll': 2700, 'yutnori throw': 2100, deal: 1200 };
+const MOVE_MS = 400, PIECE_MS = 600;
 /** The worker may refuse a move that is only forbidden by a rule of its own, such as a double three. */
 const ATTEMPTS = 5;
 /** Most thinking time of the strongest level. The others need a fraction of it. */
@@ -24,11 +27,22 @@ function moment(room: GameRoom) {
         : g ? `${g.id} ${g.phase} ${g.moves.length} ${!!g.undoRequest} ${!!g.drawRequest}` : '';
 }
 
+/** The last thing that everybody saw, and how long it takes to show. */
+function shown(room: GameRoom) {
+    const table = room.tableGame, moves = (room.gomoku ?? room.boardGame)?.moves.length ?? 0;
+    if (!table) return { key: `${moves}`, ms: moves ? PIECE_MS : 0 };
+    const event = table.log.at(-1) as { n?: number; kind?: string; path?: unknown[] } | undefined;
+    const kind = event?.kind ?? '', steps = Array.isArray(event?.path) ? event.path.length : 1;
+    return { key: `${table.id} ${event?.n}`, ms: event ? SHOW_MS[`${table.type} ${kind}`] ?? SHOW_MS[kind] ?? MOVE_MS * steps : 0 };
+}
+
 /** Plays for the bots. Everything goes through the same commands as the moves of people. */
 export class BotDriver {
     private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
     private readonly busy = new Set<string>();
     private readonly thinker = new Thinker();
+    /** What the bots of a room have already waited for. */
+    private readonly seen = new WeakMap<GameRoom, string>();
     private readonly logger = new Logger(BotDriver.name);
     private stopped = false;
 
@@ -71,7 +85,7 @@ export class BotDriver {
         let played = false, stale = false;
         try {
             const before = moment(room);
-            const [command] = await Promise.all([this.think(room, id), pause((together(room) ? TOGETHER_MS : TURN_MS) * this.pace)]);
+            const [command] = await Promise.all([this.think(room, id), pause(this.hesitation(room) * this.pace)]);
             stale = this.next(room) !== id || moment(room) !== before;
             played = !stale && await this.move(room, id, command);
         } finally {
@@ -80,6 +94,14 @@ export class BotDriver {
         if (this.stopped || this.rooms.findOne(code) !== room) return;
         if (played) this.broadcastRoom(room);
         else this.schedule(room, stale ? 0 : RETRY_MS);
+    }
+
+    private hesitation(room: GameRoom) {
+        const { key, ms } = shown(room), fresh = this.seen.get(room) !== key;
+        this.seen.set(room, key);
+        const endsAt = (room.gomoku ?? room.boardGame ?? room.tableGame)?.endsAt;
+        const wait = fresh ? ms + TURN_MS : together(room) ? TOGETHER_MS : TURN_MS;
+        return endsAt ? Math.max(0, Math.min(wait, (endsAt - Date.now()) / 2)) : wait;
     }
 
     private async think(room: GameRoom, id: string) {
